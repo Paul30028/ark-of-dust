@@ -3,11 +3,13 @@
 import React, { useEffect, useState } from 'react';
 import { useGameStore } from '@/store/useGameStore';
 import { isChoiceAvailable } from '@/game/engine/eventSelector';
+import Act1Bargaining from '@/components/acts/Act1Bargaining';
 import { Flame, Wheat, Sparkles, Users, Compass, RotateCcw, HandHeart, ShieldAlert } from 'lucide-react';
 
-export default function GreyboxGamePage() {
+export default function GameMainPage() {
   const [mounted, setMounted] = useState(false);
   const {
+    currentAct,
     day,
     distanceTraveled,
     stats,
@@ -17,7 +19,8 @@ export default function GreyboxGamePage() {
     lastOutcome,
     gameOverReason,
     isVictory,
-    startGame,
+    resetToAct1,
+    proceedToAct2,
     advanceDay,
     makeChoice,
     distributeExtraManna,
@@ -26,13 +29,20 @@ export default function GreyboxGamePage() {
 
   useEffect(() => {
     setMounted(true);
-    if (!currentEvent && !gameOverReason && day === 1 && distanceTraveled === 0) {
-      startGame();
-    }
   }, []);
 
   if (!mounted) return null;
 
+  // 渲染第一幕《星辰之赌》
+  if (currentAct === 'ACT_1_STARS') {
+    return (
+      <main className="min-h-screen bg-stone-950 text-stone-200 flex flex-col items-center justify-center p-6 font-serif selection:bg-amber-900">
+        <Act1Bargaining />
+      </main>
+    );
+  }
+
+  // 渲染第二幕《旷野回响》
   const isSabbathEve = day % 6 === 0;
 
   return (
@@ -40,9 +50,14 @@ export default function GreyboxGamePage() {
       <header className="w-full max-w-2xl border border-stone-800 bg-stone-900/80 p-4 rounded-lg shadow-xl space-y-3">
         <div className="flex items-center justify-between text-xs text-stone-400">
           <span className="flex items-center gap-1.5 text-amber-400 font-bold">
-            <Compass className="w-4 h-4" /> 旷野第 {day} 日 {isSabbathEve && '（安息日前夜：可留存吗哪）'}
+            <Compass className="w-4 h-4" /> 第二幕：旷野第 {day} 日 {isSabbathEve && '（安息日前夜：可留存吗哪）'}
           </span>
-          <span>距离应许之地：{distanceTraveled}%</span>
+          <div className="flex items-center gap-3">
+            <span>距离应许之地：{distanceTraveled}%</span>
+            <button onClick={resetToAct1} className="text-stone-500 hover:text-stone-300 underline">
+              返回第一幕
+            </button>
+          </div>
         </div>
 
         <div className="w-full h-1.5 bg-stone-800 rounded-full overflow-hidden">
@@ -92,7 +107,7 @@ export default function GreyboxGamePage() {
             <p className="text-stone-300 leading-relaxed">{gameOverReason}</p>
             {historyFlags.length > 0 && (
               <div className="pt-3 border-t border-stone-800">
-                <p className="text-xs text-stone-500 mb-2">本局刻入古卷的因果印记：</p>
+                <p className="text-xs text-stone-500 mb-2">刻入古卷的跨世代因果印记：</p>
                 <div className="flex flex-wrap justify-center gap-2">
                   {historyFlags.map((flag) => (
                     <span key={flag} className="px-2.5 py-1 text-xs bg-stone-800 text-amber-300 rounded border border-amber-800/40">
@@ -102,12 +117,20 @@ export default function GreyboxGamePage() {
                 </div>
               </div>
             )}
-            <button
-              onClick={startGame}
-              className="inline-flex items-center gap-2 px-6 py-2.5 bg-amber-600 hover:bg-amber-500 text-stone-950 font-bold rounded transition"
-            >
-              <RotateCcw className="w-4 h-4" /> 开启新的世代
-            </button>
+            <div className="flex justify-center gap-3">
+              <button
+                onClick={proceedToAct2}
+                className="inline-flex items-center gap-2 px-5 py-2.5 border border-stone-600 hover:bg-stone-800 text-stone-200 text-sm rounded transition"
+              >
+                重走旷野
+              </button>
+              <button
+                onClick={resetToAct1}
+                className="inline-flex items-center gap-2 px-5 py-2.5 bg-amber-600 hover:bg-amber-500 text-stone-950 font-bold text-sm rounded transition"
+              >
+                <RotateCcw className="w-4 h-4" /> 从第一幕重新开启世代
+              </button>
+            </div>
           </div>
         ) : currentEvent ? (
           <div className="border border-stone-700 bg-stone-900 p-6 rounded-lg shadow-2xl space-y-5">

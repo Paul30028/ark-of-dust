@@ -14,6 +14,16 @@ export interface Relic {
   effectText: string;
 }
 
+export interface BargainingCard {
+  id: string;
+  title: string;
+  scriptureQuote: string;
+  description: string;
+  thresholdDrop: number; // 降低赦免所需的义人数量
+  wrathDelta: number;    // 引发的神圣威严波动（正数危险，负数安抚）
+  dustCost: number;      // 消耗的“卑微尘埃”行动力
+}
+
 export interface EventChoice {
   id: string;
   text: string;
