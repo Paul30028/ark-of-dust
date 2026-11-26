@@ -1,11 +1,39 @@
 'use client';
 
 import React, { useState, useRef } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
 import { CombatEngine, CombatSnapshot } from '@/game/combat/CombatEngine';
 import { createInitialParty, createAnakGiantEncounter } from '@/game/combat/entities';
 import { COVENANT_RELICS } from '@/game/combat/relics';
 import { Combatant, Skill } from '@/game/combat/types';
-import { Shield, Flame, Skull, Sparkles, Swords, Heart, RotateCcw, AlertTriangle } from 'lucide-react';
+import { UnitArtwork } from './UnitArtwork';
+import { combatAudio } from '@/game/audio/CombatAudio';
+import {
+  Shield,
+  Flame,
+  Skull,
+  Sparkles,
+  Swords,
+  Heart,
+  RotateCcw,
+  Eye,
+  ScrollText,
+  ChevronRight,
+} from 'lucide-react';
+
+interface FloatingText {
+  id: string;
+  xPercent: number;
+  yPercent: number;
+  text: string;
+  color: string;
+}
+
+interface VisualEffect {
+  id: string;
+  type: 'FIRE_PILLAR' | 'HOLY_SLASH' | 'SHIELD_WAVE';
+  targetSide: 'LEFT' | 'RIGHT';
+}
 
 export default function TacticalCombatStage() {
   const engineRef = useRef<CombatEngine | null>(null);
@@ -20,8 +48,40 @@ export default function TacticalCombatStage() {
   const [snap, setSnap] = useState<CombatSnapshot>(engineRef.current.state);
   const [selectedHeroId, setSelectedHeroId] = useState<string>('HERO_JOSHUA');
   const [selectedEnemyId, setSelectedEnemyId] = useState<string>('ENEMY_AMALEK_RAIDER');
+  const [hoveredCardId, setHoveredCardId] = useState<string | null>(null);
+  const [showLogDrawer, setShowLogDrawer] = useState<boolean>(false);
+
+  // 动态视觉反馈（震屏、全屏粒子、飘字）
+  const [shake, setShake] = useState<boolean>(false);
+  const [vfx, setVfx] = useState<VisualEffect | null>(null);
+  const [floatingTexts, setFloatingTexts] = useState<FloatingText[]>([]);
+
+  const triggerJuice = (
+    vfxType: VisualEffect['type'],
+    side: 'LEFT' | 'RIGHT',
+    label: string,
+    color: string
+  ) => {
+    setShake(true);
+    setTimeout(() => setShake(false), 320);
+
+    const vfxId = `${Date.now()}-${Math.random()}`;
+    setVfx({ id: vfxId, type: vfxType, targetSide: side });
+    setTimeout(() => setVfx((prev) => (prev?.id === vfxId ? null : prev)), 550);
+
+    const ftId = `${Date.now()}-${Math.random()}`;
+    const baseX = side === 'RIGHT' ? 68 + (Math.random() - 0.5) * 14 : 28 + (Math.random() - 0.5) * 14;
+    setFloatingTexts((prev) => [
+      ...prev,
+      { id: ftId, xPercent: baseX, yPercent: 38, text: label, color },
+    ]);
+    setTimeout(() => {
+      setFloatingTexts((prev) => prev.filter((item) => item.id !== ftId));
+    }, 1100);
+  };
 
   const resetBattle = () => {
+    combatAudio.playHolyFire();
     engineRef.current = new CombatEngine(
       createInitialParty(),
       createAnakGiantEncounter(),
@@ -34,12 +94,34 @@ export default function TacticalCombatStage() {
 
   const handleUseSkill = (skill: Skill) => {
     if (!engineRef.current) return;
+
+    // 播放对应音效与特效
+    if (skill.applyStatus?.type === 'BURN' || skill.id === 'SK_BLINDING_GLORY') {
+      combatAudio.playHolyFire();
+      triggerJuice('FIRE_PILLAR', 'RIGHT', `🔥 ${skill.name}!`, 'text-amber-300');
+    } else if (skill.targetType === 'ALLY_ALL' || skill.targetType === 'SELF') {
+      combatAudio.playShieldBlessing();
+      triggerJuice('SHIELD_WAVE', 'LEFT', `✨ 圣约庇佑`, 'text-sky-300');
+    } else {
+      combatAudio.playSlash();
+      triggerJuice('HOLY_SLASH', 'RIGHT', `⚔️ 斩击!`, 'text-red-400');
+    }
+
     const next = engineRef.current.executePlayerSkill(selectedHeroId, skill, selectedEnemyId);
     setSnap({ ...next });
+
+    // 如果当前选中的敌人已阵亡，自动切换锁定下一个存活敌人
+    const currentTarget = next.enemies.find((e) => e.id === selectedEnemyId);
+    if (!currentTarget || currentTarget.hp <= 0) {
+      const nextAlive = next.enemies.find((e) => e.hp > 0);
+      if (nextAlive) setSelectedEnemyId(nextAlive.id);
+    }
   };
 
   const handleEndTurn = () => {
     if (!engineRef.current) return;
+    combatAudio.playEnemyImpact();
+    triggerJuice('HOLY_SLASH', 'LEFT', '敌军反扑！', 'text-purple-400');
     const next = engineRef.current.endPlayerTurn();
     setSnap({ ...next });
   };
@@ -47,252 +129,383 @@ export default function TacticalCombatStage() {
   const activeHero = snap.party.find((p) => p.id === selectedHeroId) || snap.party[0];
 
   return (
-    <div className="min-h-screen bg-[#0b0908] text-stone-200 font-serif flex flex-col justify-between p-5 select-none">
-      {/* 顶部：约柜圣物架（构筑核心） + 全队共享“立约之光” */}
-      <header className="max-w-6xl w-full mx-auto bg-stone-950/90 border border-amber-900/40 rounded-xl p-4 flex flex-wrap items-center justify-between gap-4 shadow-2xl">
-        <div className="flex items-center gap-3">
-          <div className="px-3 py-1 rounded bg-amber-950/80 border border-amber-600/50 text-amber-400 text-xs font-bold tracking-widest">
-            第 {snap.turn} 回合 · 希伯仑隘口攻坚战
-          </div>
-          <div className="flex items-center gap-2 bg-stone-900 px-3.5 py-1.5 rounded-lg border border-orange-800/50">
-            <Flame className="w-4 h-4 text-orange-400" />
-            <span className="text-xs text-stone-400">约柜信力：</span>
-            <span className="text-base font-bold text-orange-300">{snap.faith} / {snap.maxFaith}</span>
+    <motion.div
+      animate={shake ? { x: [-8, 8, -5, 5, 0], y: [3, -3, 2, -2, 0] } : {}}
+      transition={{ duration: 0.3 }}
+      className="relative w-screen h-screen overflow-hidden bg-[#0c0907] text-stone-200 font-serif select-none flex flex-col justify-between"
+    >
+      {/* ================= 1. 史诗荒野背景与伦勃朗光照层 ================= */}
+      <div
+        className="absolute inset-0 pointer-events-none"
+        style={{
+          background:
+            'radial-gradient(circle at 50% 35%, rgba(180, 83, 9, 0.22) 0%, rgba(28, 25, 23, 0.85) 55%, #090706 100%)',
+        }}
+      />
+      {/* 远景希伯仑山脉剪影 */}
+      <svg
+        viewBox="0 0 1440 320"
+        preserveAspectRatio="none"
+        className="absolute bottom-24 left-0 w-full h-64 opacity-25 pointer-events-none"
+      >
+        <path
+          fill="#292524"
+          d="M0,224L120,192C240,160,480,96,720,112C960,128,1200,224,1320,272L1440,320L1440,320L0,320Z"
+        />
+      </svg>
+      {/* 战场地面沙地透视带 */}
+      <div className="absolute bottom-0 inset-x-0 h-56 bg-gradient-to-t from-black via-stone-950/95 to-transparent pointer-events-none" />
+
+      {/* ================= 2. 顶部极简石板 HUD（圣物浮雕 + 信力火盆） ================= */}
+      <header className="relative z-20 px-6 pt-4 flex items-center justify-between">
+        {/* 左侧：战役进度与共享信力 */}
+        <div className="flex items-center gap-4 bg-stone-950/80 backdrop-blur-md border border-amber-900/50 px-5 py-2.5 rounded-full shadow-2xl">
+          <span className="text-xs font-bold tracking-widest text-amber-400">
+            第 {snap.turn} 回合 · 希伯仑隘口
+          </span>
+          <div className="h-4 w-px bg-stone-800" />
+          <div className="flex items-center gap-1.5">
+            <Flame className="w-4 h-4 text-orange-400 animate-pulse" />
+            <span className="text-xs text-stone-400">约柜信力</span>
+            <span className="text-base font-bold text-orange-300">{snap.faith}</span>
           </div>
         </div>
 
-        {/* 装备中的约柜圣物（悬停查看连锁词条） */}
-        <div className="flex items-center gap-2 flex-wrap">
-          <span className="text-xs text-stone-500">已激活圣物词条：</span>
+        {/* 中央：约柜圣物浮雕槽（悬停显示连锁词条） */}
+        <div className="flex items-center gap-2.5">
           {snap.equippedRelics.map((relic) => (
             <div
               key={relic.id}
-              title={relic.description}
-              className="group relative px-3 py-1 rounded-md bg-amber-950/50 border border-amber-700/60 text-amber-300 text-xs flex items-center gap-1.5 cursor-help hover:border-amber-400 transition"
+              className="group relative w-11 h-11 rounded-full bg-gradient-to-b from-amber-900/60 to-stone-950 border-2 border-amber-600/70 flex items-center justify-center shadow-[0_0_15px_rgba(217,119,6,0.3)] cursor-help hover:scale-110 transition"
             >
-              <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-              <span>{relic.name}</span>
-              {/* 悬停详细词条卡 */}
-              <div className="hidden group-hover:block absolute top-full right-0 mt-2 w-72 p-3 rounded-lg bg-stone-900 border border-amber-500/60 text-stone-200 text-xs leading-relaxed shadow-2xl z-50">
-                <div className="font-bold text-amber-400 mb-1">{relic.name}</div>
+              <Sparkles className="w-5 h-5 text-amber-300" />
+              <div className="hidden group-hover:block absolute top-full mt-3 w-72 p-3.5 rounded-xl bg-stone-950/95 border border-amber-500/70 text-xs text-stone-200 leading-relaxed shadow-2xl z-50">
+                <div className="font-bold text-amber-400 text-sm mb-1">{relic.name}</div>
                 {relic.description}
               </div>
             </div>
           ))}
         </div>
+
+        {/* 右侧：折叠式战报卷轴开关 */}
+        <button
+          onClick={() => setShowLogDrawer(!showLogDrawer)}
+          className="flex items-center gap-1.5 bg-stone-950/80 border border-stone-800 hover:border-amber-600/60 px-4 py-2 rounded-full text-xs text-stone-300 transition cursor-pointer"
+        >
+          <ScrollText className="w-4 h-4 text-amber-400" />
+          <span>战报卷轴 ({snap.logs.length})</span>
+        </button>
       </header>
 
-      {/* 中央战场：左侧我方四维战阵 VS 右侧亚衲族巨人大阵 */}
-      <main className="max-w-6xl w-full mx-auto my-6 grid grid-cols-1 lg:grid-cols-2 gap-8 items-center">
-        {/* 我方战阵（4 -> 3 -> 2 -> 1 前排在右，面向敌人） */}
-        <div className="space-y-2">
-          <div className="text-xs text-stone-500 uppercase tracking-widest flex justify-between px-1">
-            <span>后排圣所 ←</span>
-            <span>→ 前排锋线</span>
-          </div>
-          <div className="grid grid-cols-4 gap-2.5">
-            {[...snap.party].reverse().map((hero) => (
-              <UnitCard
-                key={hero.id}
-                unit={hero}
-                isSelected={hero.id === selectedHeroId}
-                onClick={() => hero.hp > 0 && setSelectedHeroId(hero.id)}
-              />
+      {/* 可折叠战报侧边抽屉（默认收起，保持画面 100% 沉浸） */}
+      <AnimatePresence>
+        {showLogDrawer && (
+          <motion.aside
+            initial={{ x: 320, opacity: 0 }}
+            animate={{ x: 0, opacity: 1 }}
+            exit={{ x: 320, opacity: 0 }}
+            className="fixed top-20 right-6 w-80 max-h-96 overflow-y-auto bg-stone-950/95 border border-amber-900/50 rounded-xl p-4 z-40 shadow-2xl space-y-2 text-xs"
+          >
+            <div className="font-bold text-amber-400 border-b border-stone-800 pb-2">圣言与连锁实录</div>
+            {snap.logs.map((log) => (
+              <div
+                key={log.id}
+                className={`border-l-2 pl-2 py-0.5 leading-relaxed ${
+                  log.type === 'SYNERGY'
+                    ? 'border-amber-400 text-amber-300'
+                    : log.type === 'MIRACLE'
+                    ? 'border-sky-400 text-sky-300'
+                    : log.type === 'CRISIS'
+                    ? 'border-red-500 text-red-400'
+                    : 'border-stone-700 text-stone-300'
+                }`}
+              >
+                {log.text}
+              </div>
             ))}
-          </div>
+          </motion.aside>
+        )}
+      </AnimatePresence>
+
+      {/* ================= 3. 中央横版 2.5D 活体战阵舞台 ================= */}
+      <main className="relative z-10 flex-1 max-w-6xl w-full mx-auto px-6 flex items-center justify-between">
+        {/* 特效光柱 / 刀光覆盖层 */}
+        <AnimatePresence>
+          {vfx && (
+            <motion.div
+              key={vfx.id}
+              initial={{ opacity: 0, scale: 0.7 }}
+              animate={{ opacity: 1, scale: 1.15 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.45 }}
+              className={`pointer-events-none absolute top-1/4 ${
+                vfx.targetSide === 'RIGHT' ? 'right-1/4' : 'left-1/4'
+              } w-64 h-64 rounded-full blur-2xl ${
+                vfx.type === 'FIRE_PILLAR'
+                  ? 'bg-amber-500/40'
+                  : vfx.type === 'SHIELD_WAVE'
+                  ? 'bg-sky-400/35'
+                  : 'bg-red-500/40'
+              }`}
+            />
+          )}
+        </AnimatePresence>
+
+        {/* 伤害与神迹飘字 */}
+        <AnimatePresence>
+          {floatingTexts.map((ft) => (
+            <motion.div
+              key={ft.id}
+              initial={{ opacity: 1, y: 0, scale: 0.8 }}
+              animate={{ opacity: 0, y: -75, scale: 1.25 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 1.0 }}
+              style={{ left: `${ft.xPercent}%`, top: `${ft.yPercent}%` }}
+              className={`pointer-events-none absolute z-30 font-bold text-xl drop-shadow-[0_4px_6px_rgba(0,0,0,0.95)] ${ft.color}`}
+            >
+              {ft.text}
+            </motion.div>
+          ))}
+        </AnimatePresence>
+
+        {/* 左侧：我方四维远征战阵（4 -> 3 -> 2 -> 1 前排靠中） */}
+        <div className="flex items-end gap-4">
+          {[...snap.party].reverse().map((hero) => (
+            <StageUnitSprite
+              key={hero.id}
+              unit={hero}
+              isSelected={hero.id === selectedHeroId}
+              onClick={() => hero.hp > 0 && setSelectedHeroId(hero.id)}
+            />
+          ))}
         </div>
 
-        {/* 敌方战阵（1 -> 2 -> 3 前排在左，面向我方） */}
-        <div className="space-y-2">
-          <div className="text-xs text-stone-500 uppercase tracking-widest flex justify-between px-1">
-            <span>← 敌方前排（点击锁定集火目标）</span>
-            <span>敌方后排 →</span>
-          </div>
-          <div className="grid grid-cols-3 gap-3">
-            {snap.enemies.map((enemy) => (
-              <UnitCard
-                key={enemy.id}
-                unit={enemy}
-                isSelected={enemy.id === selectedEnemyId}
-                onClick={() => enemy.hp > 0 && setSelectedEnemyId(enemy.id)}
-              />
-            ))}
-          </div>
+        {/* 中央战场对峙火光分隔 */}
+        <div className="hidden md:flex flex-col items-center opacity-40">
+          <Swords className="w-7 h-7 text-amber-600" />
+        </div>
+
+        {/* 右侧：敌方巨人大阵（1 -> 2 -> 3 前排靠中） */}
+        <div className="flex items-end gap-5">
+          {snap.enemies.map((enemy) => (
+            <StageUnitSprite
+              key={enemy.id}
+              unit={enemy}
+              isSelected={enemy.id === selectedEnemyId}
+              onClick={() => enemy.hp > 0 && setSelectedEnemyId(enemy.id)}
+            />
+          ))}
         </div>
       </main>
 
-      {/* 底部战术控制台：当前选中英雄的技能组 + 战斗连锁日志 */}
-      <footer className="max-w-6xl w-full mx-auto grid grid-cols-1 lg:grid-cols-3 gap-4">
-        {/* 技能指令面板 */}
-        <div className="lg:col-span-2 bg-stone-950/90 border border-stone-800 rounded-xl p-4 flex flex-col justify-between space-y-4">
-          {snap.result !== 'ONGOING' ? (
-            <div className="flex items-center justify-between py-4 px-2">
-              <div>
-                <h3 className={`text-xl font-bold ${snap.result === 'VICTORY' ? 'text-amber-400' : 'text-red-400'}`}>
-                  {snap.result === 'VICTORY' ? '希伯仑隘口已攻克！' : '远征小队全军覆没'}
-                </h3>
-                <p className="text-xs text-stone-400 mt-1">
-                  商业原型验证：试试“迦勒【以身承毒】→ 触发【摩西的青铜蛇】反噬”或“祭司/约书亚叠加【灼烧】引爆【西奈火柱】”。
-                </p>
+      {/* ================= 4. 底部《杀戮尖塔》式扇形羊皮卷技能牌台 ================= */}
+      <footer className="relative z-20 pb-5 pt-2 px-6 flex flex-col items-center">
+        {snap.result !== 'ONGOING' ? (
+          <motion.div
+            initial={{ scale: 0.9, opacity: 0 }}
+            animate={{ scale: 1, opacity: 1 }}
+            className="bg-stone-950/95 border-2 border-amber-600/70 px-10 py-6 rounded-2xl text-center space-y-4 shadow-2xl"
+          >
+            <h2 className={`text-2xl font-bold ${snap.result === 'VICTORY' ? 'text-amber-400' : 'text-red-400'}`}>
+              {snap.result === 'VICTORY' ? '希伯仑隘口已攻克！' : '远征小队全军覆没'}
+            </h2>
+            <p className="text-xs text-stone-400">
+              尝试不同圣物协同流派：迦勒【以身承毒】触发青铜蛇反伤，或祭司【祭坛圣火】引爆西奈火柱。
+            </p>
+            <button
+              onClick={resetBattle}
+              className="inline-flex items-center gap-2 px-6 py-2.5 bg-amber-500 hover:bg-amber-400 text-stone-950 font-bold text-sm rounded-full shadow-lg transition cursor-pointer"
+            >
+              <RotateCcw className="w-4 h-4" /> 再次挑战战役
+            </button>
+          </motion.div>
+        ) : (
+          <div className="max-w-4xl w-full flex flex-col items-center">
+            {/* 当前行动者铭牌与结束回合按钮 */}
+            <div className="w-full flex items-center justify-between mb-3 px-2">
+              <div className="flex items-center gap-2">
+                <span className="text-amber-400 font-bold text-base">{activeHero.name}</span>
+                <span className="text-xs text-stone-400">{activeHero.title}</span>
+                {activeHero.afflictionName && (
+                  <span
+                    className={`px-2 py-0.5 text-xs rounded-full ${
+                      activeHero.state === 'VIRTUOUS'
+                        ? 'bg-amber-900/70 text-amber-300 border border-amber-500'
+                        : 'bg-red-950 text-red-400 border border-red-700'
+                    }`}
+                  >
+                    {activeHero.afflictionName}
+                  </span>
+                )}
               </div>
+
               <button
-                onClick={resetBattle}
-                className="inline-flex items-center gap-2 px-5 py-2.5 bg-amber-600 hover:bg-amber-500 text-stone-950 font-bold text-sm rounded-lg transition cursor-pointer"
+                onClick={handleEndTurn}
+                className="inline-flex items-center gap-1.5 px-6 py-2 bg-gradient-to-r from-amber-700 to-amber-600 hover:from-amber-600 hover:to-amber-500 text-stone-950 font-bold text-xs rounded-full shadow-lg transition cursor-pointer"
               >
-                <RotateCcw className="w-4 h-4" /> 重新演练本场战役
+                结束回合 <ChevronRight className="w-4 h-4" />
               </button>
             </div>
-          ) : (
-            <>
-              <div className="flex items-center justify-between border-b border-stone-800 pb-2.5">
-                <div>
-                  <span className="text-amber-400 font-bold text-base">{activeHero.name}</span>
-                  <span className="text-xs text-stone-400 ml-2">{activeHero.title}</span>
-                  {activeHero.afflictionName && (
-                    <span className={`ml-2 px-2 py-0.5 text-xs rounded ${activeHero.state === 'VIRTUOUS' ? 'bg-amber-900/60 text-amber-300' : 'bg-red-950 text-red-400'}`}>
-                      {activeHero.afflictionName}
-                    </span>
-                  )}
-                </div>
-                <button
-                  onClick={handleEndTurn}
-                  className="px-5 py-2 bg-stone-800 hover:bg-amber-600 hover:text-stone-950 border border-stone-600 text-stone-200 text-xs font-bold rounded-lg transition cursor-pointer"
-                >
-                  结束我方回合（结算敌军意图与圣物触发）
-                </button>
-              </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {activeHero.skills.map((sk) => {
-                  const canAfford = snap.faith >= sk.faithCost && activeHero.hp > 0;
-                  return (
-                    <button
-                      key={sk.id}
-                      disabled={!canAfford}
-                      onClick={() => handleUseSkill(sk)}
-                      className={`text-left p-3.5 rounded-lg border transition flex flex-col justify-between space-y-2 ${
-                        canAfford
-                          ? 'border-stone-700 bg-stone-900/90 hover:border-amber-500 hover:bg-stone-800 cursor-pointer'
-                          : 'border-stone-800/50 bg-stone-950/40 opacity-40 cursor-not-allowed'
-                      }`}
-                    >
-                      <div className="flex justify-between items-center">
-                        <span className="font-bold text-sm text-stone-100">{sk.name}</span>
-                        <span className="text-xs px-2 py-0.5 rounded bg-orange-950/80 border border-orange-800/50 text-orange-300">
-                          {sk.faithCost > 0 ? `消耗 ${sk.faithCost} 信力` : '免费神术'}
+            {/* 扇形羊皮卷轴卡牌手牌区 */}
+            <div className="flex items-center justify-center gap-5">
+              {activeHero.skills.map((sk, index) => {
+                const canAfford = snap.faith >= sk.faithCost && activeHero.hp > 0;
+                const isHovered = hoveredCardId === sk.id;
+                const baseRotate = index === 0 ? -3 : 3;
+
+                return (
+                  <motion.button
+                    key={sk.id}
+                    disabled={!canAfford}
+                    onMouseEnter={() => setHoveredCardId(sk.id)}
+                    onMouseLeave={() => setHoveredCardId(null)}
+                    onClick={() => handleUseSkill(sk)}
+                    animate={{
+                      y: isHovered && canAfford ? -18 : 0,
+                      rotate: isHovered && canAfford ? 0 : baseRotate,
+                      scale: isHovered && canAfford ? 1.06 : 1,
+                    }}
+                    transition={{ type: 'spring', stiffness: 320, damping: 22 }}
+                    className={`w-64 h-40 rounded-xl p-4 text-left flex flex-col justify-between border-2 transition-colors shadow-2xl ${
+                      canAfford
+                        ? 'bg-gradient-to-b from-[#261e17] to-[#14100c] border-amber-700/70 hover:border-amber-400 cursor-pointer'
+                        : 'bg-stone-950/70 border-stone-800 opacity-40 cursor-not-allowed'
+                    }`}
+                  >
+                    <div>
+                      <div className="flex items-center justify-between border-b border-amber-900/40 pb-1.5">
+                        <span className="font-bold text-sm text-amber-200">{sk.name}</span>
+                        <span className="w-6 h-6 rounded-full bg-orange-950 border border-orange-500/60 text-orange-300 text-xs font-bold flex items-center justify-center">
+                          {sk.faithCost}
                         </span>
                       </div>
-                      <p className="text-xs text-stone-400 leading-relaxed">{sk.description}</p>
-                    </button>
-                  );
-                })}
-              </div>
-            </>
-          )}
-        </div>
+                      <p className="text-xs text-stone-300 mt-2.5 leading-relaxed">{sk.description}</p>
+                    </div>
 
-        {/* 实时连锁战斗日志 */}
-        <div className="bg-stone-950/90 border border-stone-800 rounded-xl p-4 h-48 overflow-y-auto space-y-2 text-xs">
-          <div className="text-stone-500 font-bold uppercase tracking-wider mb-1">约柜圣言与连锁记录</div>
-          {snap.logs.map((log) => (
-            <div
-              key={log.id}
-              className={`leading-relaxed border-l-2 pl-2.5 py-0.5 ${
-                log.type === 'SYNERGY'
-                  ? 'border-amber-400 text-amber-300 font-medium'
-                  : log.type === 'MIRACLE'
-                  ? 'border-sky-400 text-sky-300 font-bold'
-                  : log.type === 'CRISIS'
-                  ? 'border-red-500 text-red-400'
-                  : 'border-stone-700 text-stone-300'
-              }`}
-            >
-              {log.text}
+                    <div className="text-[10px] text-amber-500/80 uppercase tracking-widest text-right">
+                      {sk.targetType === 'ENEMY_SINGLE'
+                        ? '点击释放 · 锁定单体'
+                        : sk.targetType === 'ENEMY_ALL'
+                        ? '点击释放 · 全体神罚'
+                        : '点击释放 · 圣约祝福'}
+                    </div>
+                  </motion.button>
+                );
+              })}
             </div>
-          ))}
-        </div>
+          </div>
+        )}
       </footer>
-    </div>
+    </motion.div>
   );
 }
 
-function UnitCard({ unit, isSelected, onClick }: { unit: Combatant; isSelected: boolean; onClick: () => void }) {
+function StageUnitSprite({
+  unit,
+  isSelected,
+  onClick,
+}: {
+  unit: Combatant;
+  isSelected: boolean;
+  onClick: () => void;
+}) {
   const isDead = unit.hp <= 0;
   const shield = unit.statuses.find((s) => s.type === 'SHIELD')?.stacks || 0;
   const burn = unit.statuses.find((s) => s.type === 'BURN')?.stacks || 0;
   const poison = unit.statuses.find((s) => s.type === 'POISON')?.stacks || 0;
 
   return (
-    <div
+    <motion.div
       onClick={onClick}
-      className={`p-3 rounded-xl border transition flex flex-col justify-between min-h-[210px] ${
+      animate={
         isDead
-          ? 'border-stone-900 bg-stone-950/40 opacity-30 grayscale'
-          : isSelected
-          ? unit.isPlayer
-            ? 'border-amber-400 bg-stone-900 shadow-[0_0_20px_rgba(245,158,11,0.2)] cursor-pointer'
-            : 'border-red-500 bg-stone-900 shadow-[0_0_20px_rgba(239,68,68,0.25)] cursor-pointer'
-          : 'border-stone-800 bg-stone-900/70 hover:border-stone-600 cursor-pointer'
-      }`}
+          ? { opacity: 0.2, y: 12 }
+          : {
+              y: [0, -4, 0],
+              scale: isSelected ? 1.06 : 1,
+            }
+      }
+      transition={{
+        y: { repeat: Infinity, duration: 2.6 + unit.position * 0.3, ease: 'easeInOut' },
+        scale: { duration: 0.2 },
+      }}
+      className={`relative flex flex-col items-center cursor-pointer group ${isDead ? 'pointer-events-none grayscale' : ''}`}
     >
-      {/* 头部：站位与意图预告 */}
-      <div>
-        <div className="flex justify-between items-center text-[11px] text-stone-500 mb-1">
-          <span>{unit.position}号位</span>
-          {!unit.isPlayer && !isDead && unit.nextIntent && (
-            <span className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-red-950/90 border border-red-700/60 text-red-300 font-bold">
-              {unit.nextIntent.type === 'STRESS_ATTACK' ? <AlertTriangle className="w-3 h-3" /> : <Swords className="w-3 h-3" />}
-              {unit.nextIntent.value}
-            </span>
+      {/* 敌方意图悬浮图标（对标《杀戮尖塔》一眼看穿意图） */}
+      {!unit.isPlayer && !isDead && unit.nextIntent && (
+        <div
+          title={unit.nextIntent.name}
+          className="mb-1.5 px-2.5 py-1 rounded-full bg-red-950/90 border border-red-500/70 text-red-200 text-xs font-bold flex items-center gap-1 shadow-lg animate-bounce"
+        >
+          {unit.nextIntent.type === 'STRESS_ATTACK' ? (
+            <Eye className="w-3.5 h-3.5 text-purple-400" />
+          ) : (
+            <Swords className="w-3.5 h-3.5 text-red-400" />
           )}
+          <span>{unit.nextIntent.value}</span>
         </div>
-        <div className="font-bold text-sm text-stone-100">{unit.name}</div>
-        <div className="text-[11px] text-stone-400 truncate">{unit.title}</div>
-      </div>
+      )}
 
-      {/* 异常状态与圣盾标签 */}
-      <div className="flex flex-wrap gap-1 my-2">
+      {/* 异常状态微章 */}
+      <div className="flex gap-1 mb-1 min-h-[18px]">
         {shield > 0 && (
-          <span className="px-1.5 py-0.5 text-[10px] rounded bg-sky-950 border border-sky-700 text-sky-300 flex items-center gap-0.5">
+          <span className="px-1.5 py-0.2 text-[10px] rounded-full bg-sky-950 border border-sky-500 text-sky-300 flex items-center gap-0.5">
             <Shield className="w-2.5 h-2.5" /> {shield}
           </span>
         )}
         {burn > 0 && (
-          <span className="px-1.5 py-0.5 text-[10px] rounded bg-orange-950 border border-orange-700 text-orange-300">
-            灼烧 {burn}
+          <span className="px-1.5 py-0.2 text-[10px] rounded-full bg-orange-950 border border-orange-500 text-orange-300">
+            🔥{burn}
           </span>
         )}
         {poison > 0 && (
-          <span className="px-1.5 py-0.5 text-[10px] rounded bg-emerald-950 border border-emerald-700 text-emerald-300">
-            中毒 {poison}
+          <span className="px-1.5 py-0.2 text-[10px] rounded-full bg-emerald-950 border border-emerald-500 text-emerald-300">
+            ☠️{poison}
           </span>
         )}
       </div>
 
-      {/* 底部双轨数值条：HP 生命 + 灵性压力 */}
-      <div className="space-y-1.5 pt-2 border-t border-stone-800/80">
-        <div>
-          <div className="flex justify-between text-[11px] mb-0.5">
-            <span className="text-stone-400 flex items-center gap-1"><Heart className="w-3 h-3 text-red-500" /> 生命</span>
-            <span className="text-stone-200 font-bold">{unit.hp}/{unit.maxHp}</span>
-          </div>
-          <div className="w-full h-1.5 bg-stone-950 rounded-full overflow-hidden">
-            <div className="h-full bg-red-600 transition-all" style={{ width: `${(unit.hp / unit.maxHp) * 100}%` }} />
-          </div>
+      {/* 角色矢量立绘本体 */}
+      <div className="relative">
+        <UnitArtwork id={unit.id} isPlayer={unit.isPlayer} />
+
+        {/* 脚底选中/锁定光圈 */}
+        <div
+          className={`mx-auto -mt-3 w-20 h-4 rounded-full blur-[1px] transition-all ${
+            isSelected
+              ? unit.isPlayer
+                ? 'bg-amber-400/70 shadow-[0_0_18px_#fbbf24]'
+                : 'bg-red-500/80 shadow-[0_0_18px_#ef4444]'
+              : 'bg-black/60 group-hover:bg-stone-600/50'
+          }`}
+        />
+      </div>
+
+      {/* 极简脚下名牌与双轨血条 */}
+      <div className="mt-2 w-24 text-center space-y-1">
+        <div className={`text-xs font-bold truncate ${isSelected ? 'text-amber-300' : 'text-stone-300'}`}>
+          {unit.name}
         </div>
 
+        {/* 生命条 */}
+        <div className="w-full h-1.5 bg-stone-900 rounded-full overflow-hidden border border-stone-800">
+          <div
+            className="h-full bg-gradient-to-r from-red-700 to-red-500 transition-all duration-300"
+            style={{ width: `${(unit.hp / unit.maxHp) * 100}%` }}
+          />
+        </div>
+
+        {/* 灵性压力条（仅我方英雄） */}
         {unit.isPlayer && (
-          <div>
-            <div className="flex justify-between text-[11px] mb-0.5">
-              <span className="text-stone-400 flex items-center gap-1"><Skull className="w-3 h-3 text-purple-400" /> 灵性压力</span>
-              <span className={`font-bold ${unit.stress >= 75 ? 'text-purple-400' : 'text-stone-300'}`}>{unit.stress}%</span>
-            </div>
-            <div className="w-full h-1.5 bg-stone-950 rounded-full overflow-hidden">
-              <div className="h-full bg-purple-500 transition-all" style={{ width: `${unit.stress}%` }} />
-            </div>
+          <div className="w-full h-1 bg-stone-900 rounded-full overflow-hidden">
+            <div
+              className="h-full bg-purple-500 transition-all duration-300"
+              style={{ width: `${unit.stress}%` }}
+            />
           </div>
         )}
       </div>
-    </div>
+    </motion.div>
   );
 }
