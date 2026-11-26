@@ -1,69 +1,191 @@
-import Image from "next/image";
+'use client';
 
-export default function Home() {
+import React, { useEffect, useState } from 'react';
+import { useGameStore } from '@/store/useGameStore';
+import { isChoiceAvailable } from '@/game/engine/eventSelector';
+import { Flame, Wheat, Sparkles, Users, Compass, RotateCcw, HandHeart, ShieldAlert } from 'lucide-react';
+
+export default function GreyboxGamePage() {
+  const [mounted, setMounted] = useState(false);
+  const {
+    day,
+    distanceTraveled,
+    stats,
+    relics,
+    historyFlags,
+    currentEvent,
+    lastOutcome,
+    gameOverReason,
+    isVictory,
+    startGame,
+    advanceDay,
+    makeChoice,
+    distributeExtraManna,
+    invokeMiracle,
+  } = useGameStore();
+
+  useEffect(() => {
+    setMounted(true);
+    if (!currentEvent && !gameOverReason && day === 1 && distanceTraveled === 0) {
+      startGame();
+    }
+  }, []);
+
+  if (!mounted) return null;
+
+  const isSabbathEve = day % 6 === 0;
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.tsx
-            </code>{" "}
-            file.
-          </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
-          </p>
+    <main className="min-h-screen bg-stone-950 text-stone-200 flex flex-col items-center justify-between p-6 font-serif selection:bg-amber-900">
+      <header className="w-full max-w-2xl border border-stone-800 bg-stone-900/80 p-4 rounded-lg shadow-xl space-y-3">
+        <div className="flex items-center justify-between text-xs text-stone-400">
+          <span className="flex items-center gap-1.5 text-amber-400 font-bold">
+            <Compass className="w-4 h-4" /> 旷野第 {day} 日 {isSabbathEve && '（安息日前夜：可留存吗哪）'}
+          </span>
+          <span>距离应许之地：{distanceTraveled}%</span>
         </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
+
+        <div className="w-full h-1.5 bg-stone-800 rounded-full overflow-hidden">
+          <div
+            className="h-full bg-amber-500 transition-all duration-500"
+            style={{ width: `${distanceTraveled}%` }}
+          />
         </div>
-      </main>
+
+        <div className="grid grid-cols-4 gap-3 text-center">
+          <StatBox icon={<Wheat className="w-4 h-4 text-amber-600" />} label="存粮" value={stats.food} warn={stats.food <= 15} />
+          <StatBox icon={<Sparkles className="w-4 h-4 text-sky-400" />} label="今日吗哪" value={stats.manna} warn={stats.manna > 5 && !isSabbathEve} />
+          <StatBox icon={<Users className="w-4 h-4 text-emerald-400" />} label="民心" value={stats.morale} warn={stats.morale <= 20 || (stats.morale >= 90 && stats.faith < 35)} />
+          <StatBox icon={<Flame className="w-4 h-4 text-orange-400" />} label="立约之光" value={stats.faith} warn={stats.faith <= 20} />
+        </div>
+
+        {relics.length > 0 && (
+          <div className="pt-2 border-t border-stone-800/80 flex flex-wrap gap-2 items-center">
+            <span className="text-xs text-stone-500 flex items-center gap-1">
+              <ShieldAlert className="w-3.5 h-3.5 text-amber-500" /> 约柜圣物：
+            </span>
+            {relics.map((relic) => (
+              <span
+                key={relic.id}
+                title={`${relic.description}（${relic.effectText}）`}
+                className="px-2 py-0.5 text-xs bg-amber-950/60 border border-amber-700/50 text-amber-300 rounded cursor-help"
+              >
+                {relic.name}
+              </span>
+            ))}
+          </div>
+        )}
+      </header>
+
+      <section className="w-full max-w-2xl my-6 flex-1 flex flex-col justify-center">
+        {lastOutcome && (
+          <div className="mb-4 p-3.5 rounded border border-amber-900/50 bg-amber-950/20 text-amber-200/90 text-sm leading-relaxed">
+            {lastOutcome}
+          </div>
+        )}
+
+        {gameOverReason ? (
+          <div className="border border-stone-700 bg-stone-900 p-8 rounded-lg text-center space-y-5">
+            <h2 className={`text-2xl font-bold ${isVictory ? 'text-amber-400' : 'text-red-400'}`}>
+              {isVictory ? '应许达成' : '立约中断'}
+            </h2>
+            <p className="text-stone-300 leading-relaxed">{gameOverReason}</p>
+            {historyFlags.length > 0 && (
+              <div className="pt-3 border-t border-stone-800">
+                <p className="text-xs text-stone-500 mb-2">本局刻入古卷的因果印记：</p>
+                <div className="flex flex-wrap justify-center gap-2">
+                  {historyFlags.map((flag) => (
+                    <span key={flag} className="px-2.5 py-1 text-xs bg-stone-800 text-amber-300 rounded border border-amber-800/40">
+                      {flag}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            )}
+            <button
+              onClick={startGame}
+              className="inline-flex items-center gap-2 px-6 py-2.5 bg-amber-600 hover:bg-amber-500 text-stone-950 font-bold rounded transition"
+            >
+              <RotateCcw className="w-4 h-4" /> 开启新的世代
+            </button>
+          </div>
+        ) : currentEvent ? (
+          <div className="border border-stone-700 bg-stone-900 p-6 rounded-lg shadow-2xl space-y-5">
+            <div className="border-b border-stone-800 pb-3">
+              <span className="text-xs tracking-widest text-stone-500 uppercase">旷野遭遇</span>
+              <h1 className="text-xl font-bold text-stone-100 mt-1">{currentEvent.title}</h1>
+            </div>
+            <p className="text-stone-300 leading-relaxed text-base">{currentEvent.description}</p>
+
+            <div className="space-y-2.5 pt-2">
+              {currentEvent.choices.map((choice) => {
+                const check = isChoiceAvailable(choice.condition, stats, historyFlags);
+                return (
+                  <button
+                    key={choice.id}
+                    disabled={!check.available}
+                    onClick={() => makeChoice(choice)}
+                    className={`w-full text-left p-3.5 rounded border transition flex items-center justify-between ${
+                      check.available
+                        ? 'border-stone-700 bg-stone-800/60 hover:border-amber-500 hover:bg-stone-800 text-stone-100'
+                        : 'border-stone-800/60 bg-stone-950/50 text-stone-600 cursor-not-allowed'
+                    }`}
+                  >
+                    <span className="text-sm font-medium">{choice.text}</span>
+                    {!check.available && (
+                      <span className="text-xs text-red-400/80 ml-2 shrink-0">[{check.reason}]</span>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ) : (
+          <div className="border border-stone-800 bg-stone-900/50 p-6 rounded-lg text-center space-y-4">
+            <p className="text-stone-400 text-sm">今日的纷争暂告一段落。夜幕降临，火柱在营地中央升起。</p>
+            <button
+              onClick={advanceDay}
+              className="px-8 py-3 bg-amber-600 hover:bg-amber-500 text-stone-950 font-bold rounded shadow-lg transition"
+            >
+              拔营前行（进入第 {day + 1} 日）
+            </button>
+          </div>
+        )}
+      </section>
+
+      {!gameOverReason && (
+        <footer className="w-full max-w-2xl border-t border-stone-800 pt-4 flex flex-wrap gap-3 justify-between items-center text-xs">
+          <button
+            onClick={distributeExtraManna}
+            disabled={stats.manna <= 5}
+            className="flex items-center gap-1.5 px-3.5 py-2 rounded border border-sky-800/60 bg-sky-950/30 text-sky-300 hover:bg-sky-900/40 disabled:opacity-30 disabled:cursor-not-allowed transition"
+          >
+            <HandHeart className="w-4 h-4" />
+            分发多余吗哪（消耗 {Math.max(0, stats.manna - 5)} 份换民心，防隔夜腐烂）
+          </button>
+
+          <button
+            onClick={() => invokeMiracle('STRIKE_ROCK')}
+            disabled={stats.faith < 25}
+            className="flex items-center gap-1.5 px-3.5 py-2 rounded border border-orange-800/60 bg-orange-950/30 text-orange-300 hover:bg-orange-900/40 disabled:opacity-30 disabled:cursor-not-allowed transition"
+          >
+            <Flame className="w-4 h-4" />
+            神迹：击打磐石（消耗 25 立约之光 → +22 存粮）
+          </button>
+        </footer>
+      )}
+    </main>
+  );
+}
+
+function StatBox({ icon, label, value, warn }: { icon: React.ReactNode; label: string; value: number; warn?: boolean }) {
+  return (
+    <div className={`p-2 rounded border ${warn ? 'border-red-500/60 bg-red-950/20' : 'border-stone-800 bg-stone-950/60'}`}>
+      <div className="flex items-center justify-center gap-1 text-xs text-stone-400 mb-1">
+        {icon}
+        <span>{label}</span>
+      </div>
+      <div className={`text-lg font-bold ${warn ? 'text-red-400' : 'text-stone-100'}`}>{value}</div>
     </div>
   );
 }
