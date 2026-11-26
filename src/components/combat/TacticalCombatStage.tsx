@@ -3,9 +3,7 @@
 import React, { useState, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { CombatEngine, CombatSnapshot } from '@/game/combat/CombatEngine';
-import { createInitialParty, createAnakGiantEncounter } from '@/game/combat/entities';
-import { COVENANT_RELICS } from '@/game/combat/relics';
-import { Combatant, Skill } from '@/game/combat/types';
+import { Combatant, Skill, RelicDefinition } from '@/game/combat/types';
 import { UnitArtwork } from './UnitArtwork';
 import { combatAudio } from '@/game/audio/CombatAudio';
 import {
@@ -14,11 +12,11 @@ import {
   Skull,
   Sparkles,
   Swords,
-  Heart,
   RotateCcw,
   Eye,
   ScrollText,
   ChevronRight,
+  Trophy,
 } from 'lucide-react';
 
 interface FloatingText {
@@ -35,23 +33,37 @@ interface VisualEffect {
   targetSide: 'LEFT' | 'RIGHT';
 }
 
-export default function TacticalCombatStage() {
+interface TacticalCombatStageProps {
+  encounterTitle: string;
+  initialParty: Combatant[];
+  initialEnemies: Combatant[];
+  equippedRelics: RelicDefinition[];
+  onVictory: (survivingParty: Combatant[]) => void;
+  onDefeatRestart: () => void;
+}
+
+export default function TacticalCombatStage({
+  encounterTitle,
+  initialParty,
+  initialEnemies,
+  equippedRelics,
+  onVictory,
+  onDefeatRestart,
+}: TacticalCombatStageProps) {
   const engineRef = useRef<CombatEngine | null>(null);
   if (!engineRef.current) {
-    engineRef.current = new CombatEngine(
-      createInitialParty(),
-      createAnakGiantEncounter(),
-      COVENANT_RELICS
-    );
+    engineRef.current = new CombatEngine(initialParty, initialEnemies, equippedRelics);
   }
 
   const [snap, setSnap] = useState<CombatSnapshot>(engineRef.current.state);
-  const [selectedHeroId, setSelectedHeroId] = useState<string>('HERO_JOSHUA');
-  const [selectedEnemyId, setSelectedEnemyId] = useState<string>('ENEMY_AMALEK_RAIDER');
+  const firstAliveHero = snap.party.find((p) => p.hp > 0)?.id || snap.party[0].id;
+  const firstAliveEnemy = snap.enemies.find((e) => e.hp > 0)?.id || snap.enemies[0].id;
+
+  const [selectedHeroId, setSelectedHeroId] = useState<string>(firstAliveHero);
+  const [selectedEnemyId, setSelectedEnemyId] = useState<string>(firstAliveEnemy);
   const [hoveredCardId, setHoveredCardId] = useState<string | null>(null);
   const [showLogDrawer, setShowLogDrawer] = useState<boolean>(false);
 
-  // 动态视觉反馈（震屏、全屏粒子、飘字）
   const [shake, setShake] = useState<boolean>(false);
   const [vfx, setVfx] = useState<VisualEffect | null>(null);
   const [floatingTexts, setFloatingTexts] = useState<FloatingText[]>([]);
@@ -80,22 +92,9 @@ export default function TacticalCombatStage() {
     }, 1100);
   };
 
-  const resetBattle = () => {
-    combatAudio.playHolyFire();
-    engineRef.current = new CombatEngine(
-      createInitialParty(),
-      createAnakGiantEncounter(),
-      COVENANT_RELICS
-    );
-    setSnap({ ...engineRef.current.state });
-    setSelectedHeroId('HERO_JOSHUA');
-    setSelectedEnemyId('ENEMY_AMALEK_RAIDER');
-  };
-
   const handleUseSkill = (skill: Skill) => {
     if (!engineRef.current) return;
 
-    // 播放对应音效与特效
     if (skill.applyStatus?.type === 'BURN' || skill.id === 'SK_BLINDING_GLORY') {
       combatAudio.playHolyFire();
       triggerJuice('FIRE_PILLAR', 'RIGHT', `🔥 ${skill.name}!`, 'text-amber-300');
@@ -110,7 +109,6 @@ export default function TacticalCombatStage() {
     const next = engineRef.current.executePlayerSkill(selectedHeroId, skill, selectedEnemyId);
     setSnap({ ...next });
 
-    // 如果当前选中的敌人已阵亡，自动切换锁定下一个存活敌人
     const currentTarget = next.enemies.find((e) => e.id === selectedEnemyId);
     if (!currentTarget || currentTarget.hp <= 0) {
       const nextAlive = next.enemies.find((e) => e.hp > 0);
@@ -124,6 +122,12 @@ export default function TacticalCombatStage() {
     triggerJuice('HOLY_SLASH', 'LEFT', '敌军反扑！', 'text-purple-400');
     const next = engineRef.current.endPlayerTurn();
     setSnap({ ...next });
+
+    const currentHero = next.party.find((p) => p.id === selectedHeroId);
+    if (!currentHero || currentHero.hp <= 0) {
+      const nextAliveHero = next.party.find((p) => p.hp > 0);
+      if (nextAliveHero) setSelectedHeroId(nextAliveHero.id);
+    }
   };
 
   const activeHero = snap.party.find((p) => p.id === selectedHeroId) || snap.party[0];
@@ -134,7 +138,7 @@ export default function TacticalCombatStage() {
       transition={{ duration: 0.3 }}
       className="relative w-screen h-screen overflow-hidden bg-[#0c0907] text-stone-200 font-serif select-none flex flex-col justify-between"
     >
-      {/* ================= 1. 史诗荒野背景与伦勃朗光照层 ================= */}
+      {/* 史诗荒野背景 */}
       <div
         className="absolute inset-0 pointer-events-none"
         style={{
@@ -142,7 +146,6 @@ export default function TacticalCombatStage() {
             'radial-gradient(circle at 50% 35%, rgba(180, 83, 9, 0.22) 0%, rgba(28, 25, 23, 0.85) 55%, #090706 100%)',
         }}
       />
-      {/* 远景希伯仑山脉剪影 */}
       <svg
         viewBox="0 0 1440 320"
         preserveAspectRatio="none"
@@ -153,15 +156,13 @@ export default function TacticalCombatStage() {
           d="M0,224L120,192C240,160,480,96,720,112C960,128,1200,224,1320,272L1440,320L1440,320L0,320Z"
         />
       </svg>
-      {/* 战场地面沙地透视带 */}
       <div className="absolute bottom-0 inset-x-0 h-56 bg-gradient-to-t from-black via-stone-950/95 to-transparent pointer-events-none" />
 
-      {/* ================= 2. 顶部极简石板 HUD（圣物浮雕 + 信力火盆） ================= */}
+      {/* 顶部极简石板 HUD */}
       <header className="relative z-20 px-6 pt-4 flex items-center justify-between">
-        {/* 左侧：战役进度与共享信力 */}
         <div className="flex items-center gap-4 bg-stone-950/80 backdrop-blur-md border border-amber-900/50 px-5 py-2.5 rounded-full shadow-2xl">
           <span className="text-xs font-bold tracking-widest text-amber-400">
-            第 {snap.turn} 回合 · 希伯仑隘口
+            第 {snap.turn} 回合 · {encounterTitle}
           </span>
           <div className="h-4 w-px bg-stone-800" />
           <div className="flex items-center gap-1.5">
@@ -171,7 +172,7 @@ export default function TacticalCombatStage() {
           </div>
         </div>
 
-        {/* 中央：约柜圣物浮雕槽（悬停显示连锁词条） */}
+        {/* 约柜圣物浮雕槽 */}
         <div className="flex items-center gap-2.5">
           {snap.equippedRelics.map((relic) => (
             <div
@@ -187,7 +188,6 @@ export default function TacticalCombatStage() {
           ))}
         </div>
 
-        {/* 右侧：折叠式战报卷轴开关 */}
         <button
           onClick={() => setShowLogDrawer(!showLogDrawer)}
           className="flex items-center gap-1.5 bg-stone-950/80 border border-stone-800 hover:border-amber-600/60 px-4 py-2 rounded-full text-xs text-stone-300 transition cursor-pointer"
@@ -197,7 +197,6 @@ export default function TacticalCombatStage() {
         </button>
       </header>
 
-      {/* 可折叠战报侧边抽屉（默认收起，保持画面 100% 沉浸） */}
       <AnimatePresence>
         {showLogDrawer && (
           <motion.aside
@@ -227,9 +226,8 @@ export default function TacticalCombatStage() {
         )}
       </AnimatePresence>
 
-      {/* ================= 3. 中央横版 2.5D 活体战阵舞台 ================= */}
+      {/* 中央横版 2.5D 活体战阵舞台 */}
       <main className="relative z-10 flex-1 max-w-6xl w-full mx-auto px-6 flex items-center justify-between">
-        {/* 特效光柱 / 刀光覆盖层 */}
         <AnimatePresence>
           {vfx && (
             <motion.div
@@ -251,7 +249,6 @@ export default function TacticalCombatStage() {
           )}
         </AnimatePresence>
 
-        {/* 伤害与神迹飘字 */}
         <AnimatePresence>
           {floatingTexts.map((ft) => (
             <motion.div
@@ -268,7 +265,6 @@ export default function TacticalCombatStage() {
           ))}
         </AnimatePresence>
 
-        {/* 左侧：我方四维远征战阵（4 -> 3 -> 2 -> 1 前排靠中） */}
         <div className="flex items-end gap-4">
           {[...snap.party].reverse().map((hero) => (
             <StageUnitSprite
@@ -280,12 +276,10 @@ export default function TacticalCombatStage() {
           ))}
         </div>
 
-        {/* 中央战场对峙火光分隔 */}
         <div className="hidden md:flex flex-col items-center opacity-40">
           <Swords className="w-7 h-7 text-amber-600" />
         </div>
 
-        {/* 右侧：敌方巨人大阵（1 -> 2 -> 3 前排靠中） */}
         <div className="flex items-end gap-5">
           {snap.enemies.map((enemy) => (
             <StageUnitSprite
@@ -298,7 +292,7 @@ export default function TacticalCombatStage() {
         </div>
       </main>
 
-      {/* ================= 4. 底部《杀戮尖塔》式扇形羊皮卷技能牌台 ================= */}
+      {/* 底部卡牌手牌区 或 战利品入口 */}
       <footer className="relative z-20 pb-5 pt-2 px-6 flex flex-col items-center">
         {snap.result !== 'ONGOING' ? (
           <motion.div
@@ -307,21 +301,34 @@ export default function TacticalCombatStage() {
             className="bg-stone-950/95 border-2 border-amber-600/70 px-10 py-6 rounded-2xl text-center space-y-4 shadow-2xl"
           >
             <h2 className={`text-2xl font-bold ${snap.result === 'VICTORY' ? 'text-amber-400' : 'text-red-400'}`}>
-              {snap.result === 'VICTORY' ? '希伯仑隘口已攻克！' : '远征小队全军覆没'}
+              {snap.result === 'VICTORY' ? `${encounterTitle} · 荣耀得胜！` : '远征小队全军覆没'}
             </h2>
             <p className="text-xs text-stone-400">
-              尝试不同圣物协同流派：迦勒【以身承毒】触发青铜蛇反伤，或祭司【祭坛圣火】引爆西奈火柱。
+              {snap.result === 'VICTORY'
+                ? '约柜的荣光驱散了仇敌，从废墟中发掘出一批古老的立约圣物。'
+                : '旷野的黄沙掩埋了折断的旌旗，唯有重启新的世代远征。'}
             </p>
-            <button
-              onClick={resetBattle}
-              className="inline-flex items-center gap-2 px-6 py-2.5 bg-amber-500 hover:bg-amber-400 text-stone-950 font-bold text-sm rounded-full shadow-lg transition cursor-pointer"
-            >
-              <RotateCcw className="w-4 h-4" /> 再次挑战战役
-            </button>
+            {snap.result === 'VICTORY' ? (
+              <button
+                onClick={() => {
+                  combatAudio.playHolyFire();
+                  onVictory(snap.party);
+                }}
+                className="inline-flex items-center gap-2 px-7 py-3 bg-amber-500 hover:bg-amber-400 text-stone-950 font-bold text-sm rounded-full shadow-lg transition cursor-pointer"
+              >
+                <Trophy className="w-4 h-4" /> 开启约柜战利品（圣物三选一）
+              </button>
+            ) : (
+              <button
+                onClick={onDefeatRestart}
+                className="inline-flex items-center gap-2 px-6 py-2.5 bg-red-600 hover:bg-red-500 text-stone-950 font-bold text-sm rounded-full shadow-lg transition cursor-pointer"
+              >
+                <RotateCcw className="w-4 h-4" /> 重新开启远征
+              </button>
+            )}
           </motion.div>
         ) : (
           <div className="max-w-4xl w-full flex flex-col items-center">
-            {/* 当前行动者铭牌与结束回合按钮 */}
             <div className="w-full flex items-center justify-between mb-3 px-2">
               <div className="flex items-center gap-2">
                 <span className="text-amber-400 font-bold text-base">{activeHero.name}</span>
@@ -347,7 +354,6 @@ export default function TacticalCombatStage() {
               </button>
             </div>
 
-            {/* 扇形羊皮卷轴卡牌手牌区 */}
             <div className="flex items-center justify-center gap-5">
               {activeHero.skills.map((sk, index) => {
                 const canAfford = snap.faith >= sk.faithCost && activeHero.hp > 0;
@@ -432,7 +438,6 @@ function StageUnitSprite({
       }}
       className={`relative flex flex-col items-center cursor-pointer group ${isDead ? 'pointer-events-none grayscale' : ''}`}
     >
-      {/* 敌方意图悬浮图标（对标《杀戮尖塔》一眼看穿意图） */}
       {!unit.isPlayer && !isDead && unit.nextIntent && (
         <div
           title={unit.nextIntent.name}
@@ -447,7 +452,6 @@ function StageUnitSprite({
         </div>
       )}
 
-      {/* 异常状态微章 */}
       <div className="flex gap-1 mb-1 min-h-[18px]">
         {shield > 0 && (
           <span className="px-1.5 py-0.2 text-[10px] rounded-full bg-sky-950 border border-sky-500 text-sky-300 flex items-center gap-0.5">
@@ -466,11 +470,8 @@ function StageUnitSprite({
         )}
       </div>
 
-      {/* 角色矢量立绘本体 */}
       <div className="relative">
         <UnitArtwork id={unit.id} isPlayer={unit.isPlayer} />
-
-        {/* 脚底选中/锁定光圈 */}
         <div
           className={`mx-auto -mt-3 w-20 h-4 rounded-full blur-[1px] transition-all ${
             isSelected
@@ -482,21 +483,16 @@ function StageUnitSprite({
         />
       </div>
 
-      {/* 极简脚下名牌与双轨血条 */}
       <div className="mt-2 w-24 text-center space-y-1">
         <div className={`text-xs font-bold truncate ${isSelected ? 'text-amber-300' : 'text-stone-300'}`}>
           {unit.name}
         </div>
-
-        {/* 生命条 */}
         <div className="w-full h-1.5 bg-stone-900 rounded-full overflow-hidden border border-stone-800">
           <div
             className="h-full bg-gradient-to-r from-red-700 to-red-500 transition-all duration-300"
             style={{ width: `${(unit.hp / unit.maxHp) * 100}%` }}
           />
         </div>
-
-        {/* 灵性压力条（仅我方英雄） */}
         {unit.isPlayer && (
           <div className="w-full h-1 bg-stone-900 rounded-full overflow-hidden">
             <div

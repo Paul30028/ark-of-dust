@@ -1,5 +1,5 @@
-import TacticalCombatStage from '@/components/combat/TacticalCombatStage';
+import RoguelikeExpeditionManager from '@/components/run/RoguelikeExpeditionManager';
 
 export default function Home() {
-  return <TacticalCombatStage />;
+  return <RoguelikeExpeditionManager />;
 }

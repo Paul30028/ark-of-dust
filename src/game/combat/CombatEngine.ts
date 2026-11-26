@@ -16,10 +16,11 @@ export class CombatEngine {
   public state: CombatSnapshot;
 
   constructor(party: Combatant[], enemies: Combatant[], relics: RelicDefinition[]) {
+    const hasBuddingRod = relics.some((r) => r.id === 'RELIC_BUDDING_ROD');
     this.state = {
       turn: 1,
-      faith: 30,
-      maxFaith: 100,
+      faith: 35,
+      maxFaith: hasBuddingRod ? 120 : 100,
       skillCounter: 0,
       party: JSON.parse(JSON.stringify(party)),
       enemies: JSON.parse(JSON.stringify(enemies)),
@@ -27,12 +28,23 @@ export class CombatEngine {
       logs: [
         {
           id: 'INIT',
-          text: '【遭遇战开始】亚衲族巨人挡住了通往希伯仑的隘口！注意敌人的意图预告与我方灵性压力。',
+          text: '【遭遇战开始】敌军已在前方列阵！注意观察敌方头顶的意图图标与我方灵性压力。',
           type: 'NORMAL',
         },
       ],
       result: 'ONGOING',
     };
+
+    // 开局触发【基甸的瓦瓶火把】
+    if (this.hasRelic('RELIC_GIDEON_TORCH')) {
+      this.state.enemies.forEach((e) => {
+        if (e.hp > 0) e.statuses.push({ type: 'BURN', stacks: 2, duration: 3 });
+      });
+      this.state.party.forEach((p) => {
+        if (p.hp > 0) this.grantShield(p, 10);
+      });
+      this.addLog('【圣物：基甸的瓦瓶火把】夜袭号角吹响！敌方全体陷入 2 层灼烧，我方全员获得 10 点圣盾！', 'SYNERGY');
+    }
   }
 
   private addLog(text: string, type: CombatLogEntry['type'] = 'NORMAL') {
@@ -46,9 +58,7 @@ export class CombatEngine {
     return this.state.equippedRelics.some((r) => r.id === id);
   }
 
-  // 核心协同触发器：处理圣物之间的化学反应
   private triggerRelicSynergies(event: 'ON_BURN_APPLIED' | 'ON_TURN_START' | 'ON_SKILL_USED') {
-    // 1. 【西奈火柱余烬】连锁：施加灼烧时引爆全场灼烧真伤 + 护盾
     if (event === 'ON_BURN_APPLIED' && this.hasRelic('RELIC_PILLAR_OF_FIRE')) {
       let totalBurnHits = 0;
       this.state.enemies.forEach((e) => {
@@ -62,49 +72,60 @@ export class CombatEngine {
           if (p.hp > 0) this.grantShield(p, 3);
         });
         this.addLog(
-          `【圣物连锁：西奈火柱余烬】烈焰共鸣！引爆 ${totalBurnHits} 名敌人身上的灼烧造成 6 点真伤，全队获得 3 点圣盾！`,
+          `【连锁：西奈火柱余烬】引爆 ${totalBurnHits} 名敌人灼烧造成 6 点真伤，全队获得 3 点圣盾！`,
           'SYNERGY'
         );
       }
     }
 
-    // 2. 【摩西的青铜蛇】连锁：回合开始净化我方中毒/灼烧，转化为反噬伤害 + 信力
-    if (event === 'ON_TURN_START' && this.hasRelic('RELIC_BRONZE_SERPENT')) {
-      let cleansedStacks = 0;
-      this.state.party.forEach((p) => {
-        if (p.hp <= 0) return;
-        const negs = p.statuses.filter((s) => s.type === 'POISON' || s.type === 'BURN');
-        negs.forEach((n) => (cleansedStacks += n.stacks));
-        p.statuses = p.statuses.filter((s) => s.type !== 'POISON' && s.type !== 'BURN');
-      });
+    if (event === 'ON_TURN_START') {
+      if (this.hasRelic('RELIC_BRONZE_SERPENT')) {
+        let cleansedStacks = 0;
+        this.state.party.forEach((p) => {
+          if (p.hp <= 0) return;
+          const negs = p.statuses.filter((s) => s.type === 'POISON' || s.type === 'BURN');
+          negs.forEach((n) => (cleansedStacks += n.stacks));
+          p.statuses = p.statuses.filter((s) => s.type !== 'POISON' && s.type !== 'BURN');
+        });
 
-      if (cleansedStacks > 0) {
-        const frontEnemy = this.state.enemies.find((e) => e.hp > 0);
-        const reflectDmg = cleansedStacks * 12;
-        if (frontEnemy) {
-          frontEnemy.hp = Math.max(0, frontEnemy.hp - reflectDmg);
+        if (cleansedStacks > 0) {
+          const frontEnemy = this.state.enemies.find((e) => e.hp > 0);
+          const reflectDmg = cleansedStacks * 12;
+          if (frontEnemy) frontEnemy.hp = Math.max(0, frontEnemy.hp - reflectDmg);
+          this.state.faith = Math.min(this.state.maxFaith, this.state.faith + cleansedStacks * 2);
+          this.addLog(
+            `【连锁：摩西的青铜蛇】净化 ${cleansedStacks} 层毒素，反噬敌方前排 ${reflectDmg} 点伤害！`,
+            'SYNERGY'
+          );
         }
-        this.state.faith = Math.min(this.state.maxFaith, this.state.faith + cleansedStacks * 2);
-        this.addLog(
-          `【圣物连锁：摩西的铜蛇】净化全队 ${cleansedStacks} 层毒素，反噬敌方前排 ${reflectDmg} 点神圣伤害，恢复 ${cleansedStacks * 2} 信力！`,
-          'SYNERGY'
-        );
+      }
+
+      if (this.hasRelic('RELIC_BUDDING_ROD')) {
+        this.state.party.forEach((p) => {
+          if (p.hp > 0) p.hp = Math.min(p.maxHp, p.hp + 5);
+        });
+        this.addLog('【圣物：亚伦发芽的杖】生机涌流，我方全员恢复 5 点生命！', 'SYNERGY');
       }
     }
 
-    // 3. 【耶利哥羊角号】连锁：每 3 次技能吹响号角
-    if (event === 'ON_SKILL_USED' && this.hasRelic('RELIC_RAM_HORN')) {
-      if (this.state.skillCounter % 3 === 0) {
+    if (event === 'ON_SKILL_USED' && this.state.skillCounter % 3 === 0) {
+      if (this.hasRelic('RELIC_RAM_HORN')) {
         this.state.enemies.forEach((e) => {
           e.statuses = e.statuses.filter((s) => s.type !== 'SHIELD');
         });
         this.state.party.forEach((p) => {
           if (p.hp > 0) p.stress = Math.max(0, p.stress - 12);
         });
-        this.addLog(
-          `【圣物连锁：耶利哥羊角号】第七日号角响起！震碎敌方全部护盾，并安抚我方全员 12 点压力！`,
-          'SYNERGY'
-        );
+        this.addLog('【连锁：耶利哥羊角号】号角震天！敌方护盾归零，全队压力 -12！', 'SYNERGY');
+      }
+
+      if (this.hasRelic('RELIC_DAVID_SLING')) {
+        const aliveEnemies = this.state.enemies.filter((e) => e.hp > 0);
+        if (aliveEnemies.length > 0) {
+          const highestHpEnemy = aliveEnemies.reduce((a, b) => (a.hp > b.hp ? a : b));
+          highestHpEnemy.hp = Math.max(0, highestHpEnemy.hp - 24);
+          this.addLog(`【连锁：以拉谷投石索】飞石呼啸命中 ${highestHpEnemy.name}，造成 24 点破甲重创！`, 'SYNERGY');
+        }
       }
     }
   }
@@ -133,38 +154,30 @@ export class CombatEngine {
     if (!hero.isPlayer || hero.hp <= 0) return;
     hero.stress = Math.max(0, Math.min(100, hero.stress + amount));
 
-    // 圣物【大祭司十二宝石胸牌】救场
     if (hero.stress >= 80 && this.hasRelic('RELIC_AARON_BREASTPLATE') && this.state.faith >= 5) {
       this.state.faith -= 5;
       hero.stress = Math.max(0, hero.stress - 25);
-      this.addLog(`【胸牌庇佑】宝石发出微光，消耗 5 信力为 ${hero.name} 抵消了 25 点灵魂重压！`, 'SYNERGY');
+      this.addLog(`【胸牌庇佑】消耗 5 信力为 ${hero.name} 抵消 25 点灵魂重压！`, 'SYNERGY');
     }
 
-    // 压力满 100 触发《暗黑地牢》式【灵魂试炼】
     if (hero.stress >= 100 && hero.state === 'NORMAL') {
-      const virtueChance = 0.25 + (this.state.faith / 100) * 0.35; // 信力越高，先知觉醒概率越高！
+      const bonus = this.hasRelic('RELIC_MERCY_SEAT') ? 0.35 : 0;
+      const virtueChance = 0.25 + (this.state.faith / 100) * 0.35 + bonus;
       if (Math.random() < virtueChance) {
         hero.state = 'VIRTUOUS';
         hero.afflictionName = '先知恩膏 · 烈火之心';
-        hero.stress = 25;
+        hero.stress = 20;
         hero.atk = Math.round(hero.atk * 1.4);
-        this.addLog(
-          `【灵魂试炼：先知觉醒！】${hero.name} 在绝境中仰望星空，被圣灵充满！攻击力暴涨 40%！`,
-          'MIRACLE'
-        );
+        this.addLog(`【先知觉醒！】${hero.name} 被圣灵充满！攻击力暴涨 40%！`, 'MIRACLE');
       } else {
         hero.state = 'AFFLICTED';
         hero.afflictionName = '灵魂崩溃 · 旷野怨言';
         hero.stress = 70;
-        this.addLog(
-          `【灵魂试炼：信仰崩溃！】${hero.name} 陷入绝望与怨言，开始动摇全队军心！`,
-          'CRISIS'
-        );
+        this.addLog(`【信仰崩溃！】${hero.name} 陷入旷野怨言，军心剧烈动摇！`, 'CRISIS');
       }
     }
   }
 
-  // 玩家释放技能
   public executePlayerSkill(actorId: string, skill: Skill, targetId?: string): CombatSnapshot {
     if (this.state.result !== 'ONGOING') return this.state;
 
@@ -174,10 +187,9 @@ export class CombatEngine {
     this.state.faith -= skill.faithCost;
     this.state.skillCounter += 1;
 
-    // 灵性崩溃状态下的负面副作用
     if (actor.state === 'AFFLICTED' && Math.random() < 0.35) {
       this.state.party.forEach((p) => this.applyStress(p, 8));
-      this.addLog(`【怨言蔓延】处于崩溃中的 ${actor.name} 发出哀叹，全队压力 +8！`, 'CRISIS');
+      this.addLog(`【怨言蔓延】${actor.name} 发出哀叹，全队压力 +8！`, 'CRISIS');
     }
 
     if (skill.targetType === 'ENEMY_SINGLE') {
@@ -240,18 +252,16 @@ export class CombatEngine {
     return { ...this.state };
   }
 
-  // 结束玩家回合，结算异常状态与敌人行动
   public endPlayerTurn(): CombatSnapshot {
     if (this.state.result !== 'ONGOING') return this.state;
 
-    // 1. 敌人行动
     this.state.enemies.forEach((enemy) => {
       if (enemy.hp <= 0 || !enemy.nextIntent) return;
       const aliveParty = this.state.party.filter((p) => p.hp > 0);
       if (aliveParty.length === 0) return;
 
       if (enemy.nextIntent.type === 'ATTACK') {
-        const target = aliveParty[0]; // 攻击最前排
+        const target = aliveParty[0];
         this.applyDamage(target, enemy.nextIntent.value);
         this.addLog(`${enemy.name} 发动【${enemy.nextIntent.name}】，对前排 ${target.name} 造成 ${enemy.nextIntent.value} 点伤害！`, 'CRISIS');
       } else if (enemy.nextIntent.type === 'STRESS_ATTACK') {
@@ -259,16 +269,14 @@ export class CombatEngine {
         this.addLog(`${enemy.name} 释放【${enemy.nextIntent.name}】，全队灵魂压力剧增！`, 'CRISIS');
       }
 
-      // 切换下一回合意图
-      if (enemy.id === 'ENEMY_ANAK_GIANT') {
+      if (enemy.id === 'ENEMY_ANAK_GIANT' || enemy.id === 'BOSS_JERICHO_COMMANDER') {
         enemy.nextIntent =
           enemy.nextIntent.type === 'STRESS_ATTACK'
-            ? { name: '巨木重锤（毁灭重击）', type: 'ATTACK', value: 28 }
-            : { name: '巨人咆哮（心智震慑）', type: 'STRESS_ATTACK', value: 20 };
+            ? { name: '铁壁重锤（毁灭重击）', type: 'ATTACK', value: 28 }
+            : { name: '围城号角（心智震慑）', type: 'STRESS_ATTACK', value: 22 };
       }
     });
 
-    // 2. 结算持续伤害（灼烧/中毒）
     [...this.state.party, ...this.state.enemies].forEach((unit) => {
       if (unit.hp <= 0) return;
       unit.statuses.forEach((st) => {
@@ -281,7 +289,6 @@ export class CombatEngine {
       unit.statuses = unit.statuses.filter((st) => st.duration > 0);
     });
 
-    // 3. 进入新回合
     this.state.turn += 1;
     this.state.faith = Math.min(this.state.maxFaith, this.state.faith + 10);
     this.triggerRelicSynergies('ON_TURN_START');
@@ -292,7 +299,7 @@ export class CombatEngine {
   private checkBattleEnd() {
     if (this.state.enemies.every((e) => e.hp <= 0)) {
       this.state.result = 'VICTORY';
-      this.addLog('【荣耀得胜！】亚衲族巨人在约柜的荣光前倒下，希伯仑的道路已敞开！', 'MIRACLE');
+      this.addLog('【荣耀得胜！】敌阵已溃散，神圣战利品正在前方显现！', 'MIRACLE');
     } else if (this.state.party.every((p) => p.hp <= 0)) {
       this.state.result = 'DEFEAT';
       this.addLog('【远征覆灭】先遣队全军覆没，旷野的黄沙掩埋了折断的旌旗。', 'CRISIS');

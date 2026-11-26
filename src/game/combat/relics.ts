@@ -1,6 +1,6 @@
 import { RelicDefinition } from './types';
 
-export const COVENANT_RELICS: RelicDefinition[] = [
+export const ALL_RELICS: RelicDefinition[] = [
   {
     id: 'RELIC_PILLAR_OF_FIRE',
     name: '西奈火柱余烬',
@@ -33,4 +33,39 @@ export const COVENANT_RELICS: RelicDefinition[] = [
     description: '每当有英雄灵性压力突破 80 时，消耗 5 点信力为其抵消 25 点压力，防止灵魂崩溃。',
     trigger: 'ON_STRESS_SPIKE',
   },
+  {
+    id: 'RELIC_BUDDING_ROD',
+    name: '亚伦发芽的杖',
+    rarity: 'COVENANT',
+    synergyTag: 'SHOFAR_ECHO',
+    description: '【生机流核心】每回合开始时，全队恢复 5 点生命值，且约柜信力上限提升至 120。',
+    trigger: 'ON_TURN_START',
+  },
+  {
+    id: 'RELIC_GIDEON_TORCH',
+    name: '基甸的瓦瓶火把',
+    rarity: 'RARE',
+    synergyTag: 'FIRE_PILLAR',
+    description: '每场战斗第 1 回合，对敌方全体施加 2 层【灼烧】并震撼敌军（首回合我方全员获得 10 点圣盾）。',
+    trigger: 'ON_TURN_START',
+  },
+  {
+    id: 'RELIC_DAVID_SLING',
+    name: '以拉谷投石索',
+    rarity: 'RARE',
+    synergyTag: 'MARTYR_REFLECT',
+    description: '每使用 3 次技能，自动向生命值最高的敌人投掷飞石，造成 24 点无视护盾的精准打击。',
+    trigger: 'ON_SKILL_USED',
+  },
+  {
+    id: 'RELIC_MERCY_SEAT',
+    name: '施恩座金翼残片',
+    rarity: 'COVENANT',
+    synergyTag: 'SHOFAR_ECHO',
+    description: '每当触发“灵魂试炼”时，先知觉醒（圣灵充满）的基础概率额外提高 35%。',
+    trigger: 'ON_STRESS_SPIKE',
+  },
 ];
+
+// 兼容初始默认圣物
+export const COVENANT_RELICS: RelicDefinition[] = [ALL_RELICS[0]];
