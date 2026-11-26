@@ -129,6 +129,38 @@ export const ALL_RELICS: RelicDefinition[] = [
     description: '当任意我方英雄生命值低于 35% 时，其造成的伤害提升 40%，且每回合自动获得 8 点圣盾。',
     trigger: 'ON_TURN_START',
   },
+  {
+    id: 'RELIC_DEBORAH_PALM',
+    name: '棕树下的审断冠冕',
+    rarity: 'COVENANT',
+    synergyTag: 'SHOFAR_ECHO',
+    description: '【祝福协同】每当使用队友调遣或主动前进换位时，全队获得 1 层【祝福】并恢复 4 点信力。',
+    trigger: 'ON_SKILL_USED',
+  },
+  {
+    id: 'RELIC_CARMEL_ALTAR',
+    name: '迦密山十二石祭坛',
+    rarity: 'COVENANT',
+    synergyTag: 'FIRE_PILLAR',
+    description: '【天火协同】每次引爆【灼烧】或击中灼烧中的敌人时，恢复 4 点约柜信力并追加 1 层【灼烧】。',
+    trigger: 'ON_DAMAGE_DEALT',
+  },
+  {
+    id: 'RELIC_SAMSON_CHAINS',
+    name: '以坦磐石断索',
+    rarity: 'RARE',
+    synergyTag: 'MARTYR_REFLECT',
+    description: '每当对敌人施加【眩晕】或击退敌军超过 1 格时，额外造成 18 点真伤并安抚全队 8 点压力。',
+    trigger: 'ON_DAMAGE_DEALT',
+  },
+  {
+    id: 'RELIC_MANNA_JAR',
+    name: '金罐盛装的玛拿',
+    rarity: 'RARE',
+    synergyTag: 'SHOFAR_ECHO',
+    description: '每场战斗开局恢复 12 点约柜信力；每当使用【战备物资】时，全队额外获得 10 圣盾并安抚 10 压力。',
+    trigger: 'ON_TURN_START',
+  },
 ];
 
 export const COVENANT_RELICS: RelicDefinition[] = [ALL_RELICS[0]];

@@ -3,7 +3,8 @@ import { Combatant } from '../combat/types';
 export function createChapterEncounter(
   chapter: 1 | 2 | 3,
   tier: 'NORMAL' | 'ELITE' | 'BOSS',
-  ascensionLevel: number
+  ascensionLevel: number,
+  rng: () => number = Math.random
 ): Combatant[] {
   const hpMult = 1 + (ascensionLevel >= 5 && tier !== 'NORMAL' ? 0.25 : 0) + (ascensionLevel >= 8 && tier === 'NORMAL' ? 0.25 : 0) + (ascensionLevel >= 9 && tier === 'BOSS' ? 0.15 : 0);
   const atkMult = 1 + (ascensionLevel >= 1 ? 0.15 : 0) + (ascensionLevel >= 9 && tier === 'BOSS' ? 0.1 : 0);
@@ -111,7 +112,7 @@ export function createChapterEncounter(
           },
         ],
       ];
-      return scale(variants[Math.floor(Math.random() * variants.length)]);
+      return scale(variants[Math.floor(rng() * variants.length)]);
     }
     if (tier === 'ELITE') {
       return scale([
@@ -250,7 +251,7 @@ export function createChapterEncounter(
           },
         ],
       ];
-      return scale(variants[Math.floor(Math.random() * variants.length)]);
+      return scale(variants[Math.floor(rng() * variants.length)]);
     }
     if (tier === 'ELITE') {
       return scale([
@@ -418,7 +419,7 @@ export function createChapterEncounter(
         },
       ],
     ];
-    return scale(variants[Math.floor(Math.random() * variants.length)]);
+    return scale(variants[Math.floor(rng() * variants.length)]);
   }
 
   if (tier === 'ELITE') {

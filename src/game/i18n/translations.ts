@@ -46,6 +46,11 @@ export const DICTIONARY = {
     defeatDesc: '星辰的残光依然铭记先遣队的牺牲，已收集残存圣卷返还圣殿。',
     actedThisTurn: '本回合已行动',
     readyThisTurn: '待命',
+    runSeedLabel: '远征种子',
+    randomSeedBtn: '随机生成',
+    resumeRunTitle: '检测到未竟的远征进度',
+    resumeRunBtn: '继续上次远征',
+    abandonRunBtn: '开启新局',
   },
   en: {
     gameTitle: 'DUST OF PROMISE: ARK & STARS',
@@ -88,6 +93,11 @@ export const DICTIONARY = {
     defeatDesc: 'The stars still remember your march. Salvaged Star Shards have been returned to the Sanctuary.',
     actedThisTurn: 'Acted',
     readyThisTurn: 'Ready',
+    runSeedLabel: 'Run Seed',
+    randomSeedBtn: 'Randomize',
+    resumeRunTitle: 'In-Progress Expedition Saved',
+    resumeRunBtn: 'Resume Run',
+    abandonRunBtn: 'Discard',
   },
 };
 

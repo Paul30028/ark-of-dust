@@ -25,7 +25,18 @@ import {
   saveMetaData,
   MetaSaveData,
   PLAGUE_ASCENSIONS,
+  ActiveRunSave,
+  loadActiveRun,
+  saveActiveRun,
+  clearActiveRun,
 } from '@/game/meta/progression';
+import {
+  ALL_ACHIEVEMENTS,
+  AchievementDefinition,
+  evaluateNewAchievements,
+} from '@/game/meta/achievements';
+import { createSeededRng, generateRunSeed, normalizeRunSeed, shuffleWithRng } from '@/game/run/rng';
+import { CombatMetrics } from '@/game/combat/CombatEngine';
 import { useGlobalLocale } from '@/game/i18n/LocaleContext';
 import {
   getChapterText,
@@ -58,6 +69,8 @@ import {
   Library,
   X,
   FlaskConical,
+  Award,
+  Dices,
 } from 'lucide-react';
 
 type RunPhase =
@@ -81,9 +94,17 @@ export default function RoguelikeExpeditionManager() {
     'HERO_BEZALEL',
   ]);
   const [showCompendium, setShowCompendium] = useState<boolean>(false);
-  const [compendiumTab, setCompendiumTab] = useState<'RELICS' | 'HEROES'>('RELICS');
+  const [compendiumTab, setCompendiumTab] = useState<'RELICS' | 'HEROES' | 'ACHIEVEMENTS'>('RELICS');
   const [showVictoryChronicle, setShowVictoryChronicle] = useState<boolean>(false);
   const [salvagedShards, setSalvagedShards] = useState<number>(0);
+  const [runSeed, setRunSeed] = useState<string>('ARK-EXODUS');
+  const [savedRun, setSavedRun] = useState<ActiveRunSave | null>(null);
+  const [achievementToast, setAchievementToast] = useState<AchievementDefinition | null>(null);
+  const [runMetrics, setRunMetrics] = useState<CombatMetrics>({
+    stunsInflicted: 0,
+    virtuesTriggered: 0,
+    burnDetonations: 0,
+  });
 
   const [phase, setPhase] = useState<RunPhase>('SANCTUARY_SETUP');
   const [chapter, setChapter] = useState<1 | 2 | 3>(1);
@@ -102,6 +123,8 @@ export default function RoguelikeExpeditionManager() {
 
   useEffect(() => {
     setMeta(loadMetaSave());
+    setSavedRun(loadActiveRun());
+    setRunSeed(generateRunSeed());
   }, []);
 
   const updateMeta = (next: MetaSaveData) => {
@@ -109,14 +132,39 @@ export default function RoguelikeExpeditionManager() {
     saveMetaData(next);
   };
 
+  const applyAchievements = (
+    baseMeta: MetaSaveData,
+    extra?: { relicCount?: number; metrics?: CombatMetrics; clearedAscension?: number }
+  ): MetaSaveData => {
+    const newAchs = evaluateNewAchievements(baseMeta.unlockedAchievementIds || [], {
+      unlockedHeroCount: baseMeta.unlockedHeroIds.length,
+      totalVictories: baseMeta.totalVictories,
+      maxAscensionCleared: extra?.clearedAscension ?? (baseMeta.totalVictories > 0 ? baseMeta.maxAscensionUnlocked - 1 : -1),
+      relicCountInRun: extra?.relicCount,
+      burnDetonationsInRun: extra?.metrics?.burnDetonations,
+      virtuesInRun: extra?.metrics?.virtuesTriggered,
+      stunsInRun: extra?.metrics?.stunsInflicted,
+    });
+    if (newAchs.length === 0) return baseMeta;
+    const bonus = newAchs.reduce((sum, a) => sum + a.rewardShards, 0);
+    setAchievementToast(newAchs[0]);
+    setTimeout(() => setAchievementToast(null), 4500);
+    return {
+      ...baseMeta,
+      starShards: baseMeta.starShards + bonus,
+      unlockedAchievementIds: [...(baseMeta.unlockedAchievementIds || []), ...newAchs.map((a) => a.id)],
+    };
+  };
+
   const handleUnlockHero = (heroId: string, cost: number) => {
     if (meta.starShards < cost || meta.unlockedHeroIds.includes(heroId)) return;
     combatAudio.playHolyFire();
-    updateMeta({
+    const next = applyAchievements({
       ...meta,
       starShards: meta.starShards - cost,
       unlockedHeroIds: [...meta.unlockedHeroIds, heroId],
     });
+    updateMeta(next);
   };
 
   const toggleRosterHero = (heroId: string) => {
@@ -130,15 +178,64 @@ export default function RoguelikeExpeditionManager() {
     }
   };
 
+  const persistRunSnapshot = (
+    nextSeed: string,
+    nextChapter: 1 | 2 | 3,
+    nextLayer: number,
+    nextLayers: MapNode[][],
+    nextParty: Combatant[],
+    nextRelics: RelicDefinition[],
+    nextSupplies: SupplyDefinition[],
+    nextRoster: string[]
+  ) => {
+    const payload: ActiveRunSave = {
+      seed: nextSeed,
+      chapter: nextChapter,
+      currentLayer: nextLayer,
+      mapLayers: nextLayers,
+      party: nextParty,
+      equippedRelics: nextRelics,
+      supplies: nextSupplies,
+      selectedRoster: nextRoster,
+      ascension: meta.selectedAscension,
+    };
+    saveActiveRun(payload);
+    setSavedRun(payload);
+  };
+
   const startNewExpedition = () => {
     if (selectedRoster.length !== 4) return;
     combatAudio.playHolyFire();
-    setParty(buildPartyFromSelection(selectedRoster));
-    setEquippedRelics([ALL_RELICS[0]]);
-    setSupplies([ALL_SUPPLIES[0], ALL_SUPPLIES[1]]);
+    const activeSeed = normalizeRunSeed(runSeed);
+    setRunSeed(activeSeed);
+    const ch1Rng = createSeededRng(`${activeSeed}-C1-MAP`);
+    const initialParty = buildPartyFromSelection(selectedRoster);
+    const initialRelics = [ALL_RELICS[0]];
+    const initialSupplies = [ALL_SUPPLIES[0], ALL_SUPPLIES[1]];
+    const initialMap = generateProceduralChapterMap(1, ch1Rng);
+    setParty(initialParty);
+    setEquippedRelics(initialRelics);
+    setSupplies(initialSupplies);
+    setRunMetrics({ stunsInflicted: 0, virtuesTriggered: 0, burnDetonations: 0 });
     setChapter(1);
-    setMapLayers(generateProceduralChapterMap(1));
+    setMapLayers(initialMap);
     setCurrentLayer(1);
+    setActiveNode(null);
+    persistRunSnapshot(activeSeed, 1, 1, initialMap, initialParty, initialRelics, initialSupplies, selectedRoster);
+    setPhase('MAP');
+  };
+
+  const handleResumeRun = () => {
+    if (!savedRun) return;
+    combatAudio.playHolyFire();
+    setRunSeed(savedRun.seed);
+    setChapter(savedRun.chapter);
+    setCurrentLayer(savedRun.currentLayer);
+    setMapLayers(savedRun.mapLayers);
+    setParty(savedRun.party);
+    setEquippedRelics(savedRun.equippedRelics);
+    setSupplies(savedRun.supplies);
+    setSelectedRoster(savedRun.selectedRoster);
     setActiveNode(null);
     setPhase('MAP');
   };
@@ -146,11 +243,12 @@ export default function RoguelikeExpeditionManager() {
   const handleSelectNode = (node: MapNode) => {
     if (node.layer !== currentLayer) return;
     setActiveNode(node);
+    const nodeRng = createSeededRng(`${runSeed}-C${chapter}-L${currentLayer}-${node.id}`);
 
     if (node.type === 'COMBAT' || node.type === 'ELITE' || node.type === 'BOSS') {
       combatAudio.playSlash();
       const tier = node.type === 'COMBAT' ? 'NORMAL' : node.type === 'ELITE' ? 'ELITE' : 'BOSS';
-      setCurrentEnemies(createChapterEncounter(chapter, tier, meta.selectedAscension));
+      setCurrentEnemies(createChapterEncounter(chapter, tier, meta.selectedAscension, nodeRng));
       setPhase('COMBAT');
     } else if (node.type === 'ALTAR') {
       combatAudio.playShieldBlessing();
@@ -158,67 +256,111 @@ export default function RoguelikeExpeditionManager() {
       setPhase('ALTAR');
     } else if (node.type === 'DECREE') {
       combatAudio.playHolyFire();
-      const randomEvent = DECREE_EVENTS[Math.floor(Math.random() * DECREE_EVENTS.length)];
+      const randomEvent = DECREE_EVENTS[Math.floor(nodeRng() * DECREE_EVENTS.length)];
       setActiveDecree(randomEvent);
       setPhase('DECREE');
     }
   };
 
-  const advanceMapLayerOrChapter = () => {
+  const advanceMapLayerOrChapter = (override?: {
+    nextParty?: Combatant[];
+    nextRelics?: RelicDefinition[];
+    nextSupplies?: SupplyDefinition[];
+  }) => {
+    const p = override?.nextParty || party;
+    const r = override?.nextRelics || equippedRelics;
+    const s = override?.nextSupplies || supplies;
+
     if (currentLayer < 6) {
-      setCurrentLayer((prev) => prev + 1);
+      const nextLayer = currentLayer + 1;
+      setCurrentLayer(nextLayer);
+      persistRunSnapshot(runSeed, chapter, nextLayer, mapLayers, p, r, s, selectedRoster);
       setPhase('MAP');
     } else if (chapter < 3) {
       const nextChapter = (chapter + 1) as 2 | 3;
+      const nextMap = generateProceduralChapterMap(nextChapter, createSeededRng(`${runSeed}-C${nextChapter}-MAP`));
       setChapter(nextChapter);
-      setMapLayers(generateProceduralChapterMap(nextChapter));
+      setMapLayers(nextMap);
       setCurrentLayer(1);
+      persistRunSnapshot(runSeed, nextChapter, 1, nextMap, p, r, s, selectedRoster);
       setPhase('MAP');
     } else {
       const earnedShards = 65 + meta.selectedAscension * 25;
-      updateMeta({
-        ...meta,
-        starShards: meta.starShards + earnedShards,
-        totalVictories: meta.totalVictories + 1,
-        maxAscensionUnlocked: Math.min(9, Math.max(meta.maxAscensionUnlocked, meta.selectedAscension + 1)), victoryHistory: [{ id: String(Date.now()), date: new Date().toLocaleDateString(), ascension: meta.selectedAscension, heroNames: party.map((h) => h.name), relicCount: equippedRelics.length }, ...(meta.victoryHistory || []).slice(0, 9)],
-      });
+      clearActiveRun();
+      setSavedRun(null);
+      const nextMeta = applyAchievements(
+        {
+          ...meta,
+          starShards: meta.starShards + earnedShards,
+          totalVictories: meta.totalVictories + 1,
+          maxAscensionUnlocked: Math.min(9, Math.max(meta.maxAscensionUnlocked, meta.selectedAscension + 1)),
+          victoryHistory: [
+            {
+              id: String(Date.now()),
+              date: new Date().toLocaleDateString(),
+              ascension: meta.selectedAscension,
+              heroNames: p.map((h) => h.name),
+              relicCount: r.length,
+              seed: runSeed,
+            },
+            ...(meta.victoryHistory || []).slice(0, 9),
+          ],
+        },
+        { relicCount: r.length, metrics: runMetrics, clearedAscension: meta.selectedAscension }
+      );
+      updateMeta(nextMeta);
       setPhase('CAMPAIGN_VICTORY');
     }
   };
 
-  const handleCombatVictory = (survivingParty: Combatant[], survivingSupplies?: SupplyDefinition[]) => {
+  const handleCombatVictory = (
+    survivingParty: Combatant[],
+    survivingSupplies?: SupplyDefinition[],
+    combatMetrics?: CombatMetrics
+  ) => {
     const cleanedParty = survivingParty.map((p) => ({
       ...p,
       statuses: [],
     }));
     setParty(cleanedParty);
 
+    const mergedMetrics: CombatMetrics = {
+      stunsInflicted: runMetrics.stunsInflicted + (combatMetrics?.stunsInflicted || 0),
+      virtuesTriggered: runMetrics.virtuesTriggered + (combatMetrics?.virtuesTriggered || 0),
+      burnDetonations: runMetrics.burnDetonations + (combatMetrics?.burnDetonations || 0),
+    };
+    setRunMetrics(mergedMetrics);
+
+    const rewardRng = createSeededRng(`${runSeed}-C${chapter}-L${currentLayer}-REWARD`);
     const baseSupplies = survivingSupplies ? [...survivingSupplies] : [...supplies];
     if (baseSupplies.length < MAX_SUPPLIES) {
-      const randSup = ALL_SUPPLIES[Math.floor(Math.random() * ALL_SUPPLIES.length)];
+      const randSup = ALL_SUPPLIES[Math.floor(rewardRng() * ALL_SUPPLIES.length)];
       baseSupplies.push(randSup);
     }
     setSupplies(baseSupplies);
 
+    const nextMeta = applyAchievements(meta, { relicCount: equippedRelics.length, metrics: mergedMetrics });
+    if (nextMeta !== meta) updateMeta(nextMeta);
+
     if (activeNode?.type === 'BOSS') {
       if (chapter === 3) {
-        advanceMapLayerOrChapter();
+        advanceMapLayerOrChapter({ nextParty: cleanedParty, nextSupplies: baseSupplies });
         return;
       }
       const unowned = ALL_RELICS.filter((r) => !equippedRelics.some((eq) => eq.id === r.id));
-      const shuffled = [...unowned].sort(() => Math.random() - 0.5).slice(0, 3);
+      const shuffled = shuffleWithRng(unowned, rewardRng).slice(0, 3);
       if (shuffled.length > 0) {
         setDraftRelics(shuffled);
         setPhase('RELIC_DRAFT');
       } else {
-        advanceMapLayerOrChapter();
+        advanceMapLayerOrChapter({ nextParty: cleanedParty, nextSupplies: baseSupplies });
       }
       return;
     }
 
     if (activeNode?.type === 'ELITE') {
       const unowned = ALL_RELICS.filter((r) => !equippedRelics.some((eq) => eq.id === r.id));
-      const shuffled = [...unowned].sort(() => Math.random() - 0.5).slice(0, 3);
+      const shuffled = shuffleWithRng(unowned, rewardRng).slice(0, 3);
       if (shuffled.length > 0) {
         setDraftRelics(shuffled);
         setPhase('RELIC_DRAFT');
@@ -232,74 +374,74 @@ export default function RoguelikeExpeditionManager() {
         selectedRoster.includes(sk.heroId) &&
         !cleanedParty.some((h) => h.skills.some((owned) => owned.id === sk.id))
     );
-    const shuffledSkills = [...unlearned].sort(() => Math.random() - 0.5).slice(0, 3);
+    const shuffledSkills = shuffleWithRng(unlearned, rewardRng).slice(0, 3);
     if (shuffledSkills.length > 0) {
       setDraftSkills(shuffledSkills);
       setPhase('SKILL_DRAFT');
     } else {
-      advanceMapLayerOrChapter();
+      advanceMapLayerOrChapter({ nextParty: cleanedParty, nextSupplies: baseSupplies });
     }
   };
 
   const handlePickRelic = (relic: RelicDefinition) => {
     combatAudio.playShieldBlessing();
-    setEquippedRelics((prev) => [...prev, relic]);
-    advanceMapLayerOrChapter();
+    const nextRelics = [...equippedRelics, relic];
+    setEquippedRelics(nextRelics);
+    const nextMeta = applyAchievements(meta, { relicCount: nextRelics.length, metrics: runMetrics });
+    if (nextMeta !== meta) updateMeta(nextMeta);
+    advanceMapLayerOrChapter({ nextRelics });
   };
 
   const handleLearnSkill = (skill: Skill) => {
     combatAudio.playHolyFire();
-    setParty((prev) =>
-      prev.map((hero) => {
-        if (hero.id !== skill.heroId) return hero;
-        const nextSkills =
-          hero.skills.length < 3 ? [...hero.skills, { ...skill }] : [hero.skills[0], hero.skills[1], { ...skill }];
-        return { ...hero, skills: nextSkills };
-      })
-    );
-    advanceMapLayerOrChapter();
+    const nextParty = party.map((hero) => {
+      if (hero.id !== skill.heroId) return hero;
+      const nextSkills =
+        hero.skills.length < 3 ? [...hero.skills, { ...skill }] : [hero.skills[0], hero.skills[1], { ...skill }];
+      return { ...hero, skills: nextSkills };
+    });
+    setParty(nextParty);
+    advanceMapLayerOrChapter({ nextParty });
   };
 
   const handleAltarAction = (mode: 'HEAL' | 'CALM' | 'SUPPLY') => {
     combatAudio.playShieldBlessing();
     if (mode === 'SUPPLY') {
-      setSupplies((prev) => {
-        const next = [...prev];
-        while (next.length < MAX_SUPPLIES && next.length - prev.length < 2) {
-          next.push(ALL_SUPPLIES[Math.floor(Math.random() * ALL_SUPPLIES.length)]);
-        }
-        return next;
-      });
-      advanceMapLayerOrChapter();
+      const nextSupplies = [...supplies];
+      while (nextSupplies.length < MAX_SUPPLIES && nextSupplies.length - supplies.length < 2) {
+        nextSupplies.push(ALL_SUPPLIES[Math.floor(Math.random() * ALL_SUPPLIES.length)]);
+      }
+      setSupplies(nextSupplies);
+      advanceMapLayerOrChapter({ nextSupplies });
       return;
     }
     const healRatio = meta.selectedAscension >= 4 ? 0.25 : 0.4;
-    setParty((prev) =>
-      prev.map((p) => {
-        if (p.hp <= 0) return p;
-        return mode === 'HEAL'
-          ? { ...p, hp: Math.min(p.maxHp, p.hp + Math.round(p.maxHp * healRatio)) }
-          : { ...p, stress: Math.max(0, p.stress - 45), state: 'NORMAL', afflictionName: undefined };
-      })
-    );
-    advanceMapLayerOrChapter();
+    const nextParty = party.map((p) => {
+      if (p.hp <= 0) return p;
+      return mode === 'HEAL'
+        ? { ...p, hp: Math.min(p.maxHp, p.hp + Math.round(p.maxHp * healRatio)) }
+        : { ...p, stress: Math.max(0, p.stress - 45), state: 'NORMAL' as const, afflictionName: undefined };
+    });
+    setParty(nextParty);
+    advanceMapLayerOrChapter({ nextParty });
   };
 
   const handleUpgradeHeroSkill = (heroId: string, skillId: string) => {
     combatAudio.playHolyFire();
-    setParty((prev) =>
-      prev.map((h) => {
-        if (h.id !== heroId) return h;
-        return {
-          ...h,
-          skills: h.skills.map((s) => (s.id === skillId ? upgradeSkill(s) : s)),
-        };
-      })
-    );
-    advanceMapLayerOrChapter();
+    const nextParty = party.map((h) => {
+      if (h.id !== heroId) return h;
+      return {
+        ...h,
+        skills: h.skills.map((s) => (s.id === skillId ? upgradeSkill(s) : s)),
+      };
+    });
+    setParty(nextParty);
+    advanceMapLayerOrChapter({ nextParty });
   };
 
   const handleCombatDefeat = () => {
+    clearActiveRun();
+    setSavedRun(null);
     const earned = Math.max(10, (chapter - 1) * 20 + (currentLayer - 1) * 5);
     setSalvagedShards(earned);
     updateMeta({
@@ -309,50 +451,47 @@ export default function RoguelikeExpeditionManager() {
     setPhase('CAMPAIGN_DEFEAT');
   };
 
-  const handleDecreeAction = (
-    opt: DecreeEvent['options'][number]
-  ) => {
+  const handleDecreeAction = (opt: DecreeEvent['options'][number]) => {
     combatAudio.playHolyFire();
     const finalHpDelta = opt.hpDelta < 0 && meta.selectedAscension >= 7 ? opt.hpDelta * 2 : opt.hpDelta;
-    let upgradedOnce = false;
-    setParty((prev) => {
-      let nextParty = prev.map((p) => {
-        if (p.hp <= 0) return p;
-        return {
-          ...p,
-          hp: Math.max(1, Math.min(p.maxHp, p.hp + finalHpDelta)),
-          stress: Math.max(0, Math.min(100, p.stress + opt.stressDelta)),
-          atk: opt.atkBonus ? p.atk + opt.atkBonus : p.atk,
-        };
-      });
-      if (opt.upgradeRandomSkill) {
-        const candidates: { heroId: string; skillId: string }[] = [];
-        nextParty.forEach((h) => {
-          if (h.hp <= 0) return;
-          h.skills.forEach((s) => {
-            if (s.level === 0) candidates.push({ heroId: h.id, skillId: s.id });
-          });
-        });
-        if (candidates.length > 0 && !upgradedOnce) {
-          upgradedOnce = true;
-          const pick = candidates[Math.floor(Math.random() * candidates.length)];
-          nextParty = nextParty.map((h) =>
-            h.id !== pick.heroId
-              ? h
-              : { ...h, skills: h.skills.map((s) => (s.id === pick.skillId ? upgradeSkill(s) : s)) }
-          );
-        }
-      }
-      return nextParty;
+    let nextParty = party.map((p) => {
+      if (p.hp <= 0) return p;
+      return {
+        ...p,
+        hp: Math.max(1, Math.min(p.maxHp, p.hp + finalHpDelta)),
+        stress: Math.max(0, Math.min(100, p.stress + opt.stressDelta)),
+        atk: opt.atkBonus ? p.atk + opt.atkBonus : p.atk,
+      };
     });
+    if (opt.upgradeRandomSkill) {
+      const candidates: { heroId: string; skillId: string }[] = [];
+      nextParty.forEach((h) => {
+        if (h.hp <= 0) return;
+        h.skills.forEach((s) => {
+          if (s.level === 0) candidates.push({ heroId: h.id, skillId: s.id });
+        });
+      });
+      if (candidates.length > 0) {
+        const pick = candidates[Math.floor(Math.random() * candidates.length)];
+        nextParty = nextParty.map((h) =>
+          h.id !== pick.heroId
+            ? h
+            : { ...h, skills: h.skills.map((s) => (s.id === pick.skillId ? upgradeSkill(s) : s)) }
+        );
+      }
+    }
+    setParty(nextParty);
+
+    let nextRelics = equippedRelics;
     if (opt.grantRandomRelic) {
       const unowned = ALL_RELICS.filter((r) => !equippedRelics.some((eq) => eq.id === r.id));
       if (unowned.length > 0) {
         const randomRelic = unowned[Math.floor(Math.random() * unowned.length)];
-        setEquippedRelics((prev) => [...prev, randomRelic]);
+        nextRelics = [...equippedRelics, randomRelic];
+        setEquippedRelics(nextRelics);
       }
     }
-    advanceMapLayerOrChapter();
+    advanceMapLayerOrChapter({ nextParty, nextRelics });
   };
 
   if (phase === 'SANCTUARY_SETUP') {
@@ -456,7 +595,14 @@ export default function RoguelikeExpeditionManager() {
                                 {plague ? ` · ${plague.name}` : ''}
                               </span>
                             </div>
-                            <span className="text-xs text-stone-400">{record.date}</span>
+                            <div className="flex items-center gap-2">
+                              {record.seed && (
+                                <span className="px-2 py-0.5 rounded bg-stone-900 border border-stone-700 text-[10px] text-amber-400/90 font-mono">
+                                  {record.seed}
+                                </span>
+                              )}
+                              <span className="text-xs text-stone-400">{record.date}</span>
+                            </div>
                           </div>
 
                           <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
@@ -509,11 +655,11 @@ export default function RoguelikeExpeditionManager() {
                     </h2>
                     <p className="text-xs text-stone-400 mt-0.5">
                       {locale === 'zh'
-                        ? '查阅 16 件约柜圣物连锁与 8 名立约英雄全部神术（含初始与战后可学习神术）'
-                        : 'Inspect all 16 Ark Relics and 8 Champions with their full skill sets.'}
+                        ? `查阅 ${ALL_RELICS.length} 件约柜圣物、${HERO_CATALOG.length} 名立约英雄神术与圣殿成就`
+                        : `Inspect ${ALL_RELICS.length} Ark Relics, ${HERO_CATALOG.length} Champions, and Covenant Deeds.`}
                     </p>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-2 flex-wrap">
                     <button
                       onClick={() => setCompendiumTab('RELICS')}
                       className={`px-3 py-1.5 rounded-full text-xs font-bold border transition cursor-pointer ${
@@ -533,6 +679,18 @@ export default function RoguelikeExpeditionManager() {
                       }`}
                     >
                       {locale === 'zh' ? `立约英雄 (${HERO_CATALOG.length})` : `Heroes (${HERO_CATALOG.length})`}
+                    </button>
+                    <button
+                      onClick={() => setCompendiumTab('ACHIEVEMENTS')}
+                      className={`px-3 py-1.5 rounded-full text-xs font-bold border transition cursor-pointer ${
+                        compendiumTab === 'ACHIEVEMENTS'
+                          ? 'bg-amber-500 text-stone-950 border-amber-400'
+                          : 'bg-stone-900 text-stone-300 border-stone-700 hover:border-amber-500/60'
+                      }`}
+                    >
+                      {locale === 'zh'
+                        ? `圣殿成就 (${(meta.unlockedAchievementIds || []).length}/${ALL_ACHIEVEMENTS.length})`
+                        : `Deeds (${(meta.unlockedAchievementIds || []).length}/${ALL_ACHIEVEMENTS.length})`}
                     </button>
                     <button
                       onClick={() => setShowCompendium(false)}
@@ -564,7 +722,7 @@ export default function RoguelikeExpeditionManager() {
                       );
                     })}
                   </div>
-                ) : (
+                ) : compendiumTab === 'HEROES' ? (
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     {HERO_CATALOG.map((rawHero) => {
                       const hero = getHeroText(rawHero, locale);
@@ -613,6 +771,45 @@ export default function RoguelikeExpeditionManager() {
                       );
                     })}
                   </div>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+                    {ALL_ACHIEVEMENTS.map((ach) => {
+                      const unlocked = (meta.unlockedAchievementIds || []).includes(ach.id);
+                      return (
+                        <div
+                          key={ach.id}
+                          className={`p-4 rounded-xl border flex items-start justify-between gap-3 ${
+                            unlocked
+                              ? 'bg-gradient-to-r from-[#241b11] to-stone-900 border-amber-500/70'
+                              : 'bg-stone-950/70 border-stone-800 opacity-65'
+                          }`}
+                        >
+                          <div className="space-y-1">
+                            <div className="flex items-center gap-2">
+                              <Award className={`w-4 h-4 ${unlocked ? 'text-amber-400' : 'text-stone-600'}`} />
+                              <span className={`font-bold text-sm ${unlocked ? 'text-amber-200' : 'text-stone-300'}`}>
+                                {locale === 'zh' ? ach.name : ach.nameEn}
+                              </span>
+                            </div>
+                            <p className="text-xs text-stone-400">
+                              {locale === 'zh' ? ach.description : ach.descriptionEn}
+                            </p>
+                          </div>
+                          <span
+                            className={`px-2.5 py-1 rounded-full text-[10px] font-bold shrink-0 ${
+                              unlocked
+                                ? 'bg-emerald-950 text-emerald-300 border border-emerald-600/60'
+                                : 'bg-stone-900 text-amber-400 border border-stone-700'
+                            }`}
+                          >
+                            {unlocked
+                              ? locale === 'zh' ? '✓ 已达成' : '✓ Done'
+                              : `+${ach.rewardShards} ${locale === 'zh' ? '残页' : 'Shards'}`}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
                 )}
               </div>
             </motion.div>
@@ -620,6 +817,34 @@ export default function RoguelikeExpeditionManager() {
         </AnimatePresence>
 
         <main className="max-w-6xl w-full mx-auto my-6 space-y-6">
+          {savedRun && (
+            <div className="bg-gradient-to-r from-[#241b12] to-stone-950 border border-amber-500/70 rounded-xl px-5 py-3 flex flex-wrap items-center justify-between gap-3 shadow-lg">
+              <div className="text-xs space-y-0.5">
+                <div className="font-bold text-amber-300">{t.resumeRunTitle}</div>
+                <div className="text-stone-400">
+                  {getChapterText(savedRun.chapter, CHAPTER_METADATA[savedRun.chapter], locale).name} · {t.layerProgress} {savedRun.currentLayer}/6 · {t.runSeedLabel}: {savedRun.seed}
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={handleResumeRun}
+                  className="px-4 py-1.5 rounded-full bg-amber-500 hover:bg-amber-400 text-stone-950 font-bold text-xs cursor-pointer"
+                >
+                  {t.resumeRunBtn}
+                </button>
+                <button
+                  onClick={() => {
+                    clearActiveRun();
+                    setSavedRun(null);
+                  }}
+                  className="px-3 py-1.5 rounded-full bg-stone-900 hover:bg-stone-800 border border-stone-700 text-stone-400 text-xs cursor-pointer"
+                >
+                  {t.abandonRunBtn}
+                </button>
+              </div>
+            </div>
+          )}
+
           <section className="space-y-3">
             <h2 className="text-base font-bold text-amber-200">{t.step1Title}</h2>
 
@@ -713,7 +938,26 @@ export default function RoguelikeExpeditionManager() {
           </section>
         </main>
 
-        <footer className="max-w-6xl w-full mx-auto flex justify-center sm:justify-end pt-2 pb-12">
+        <footer className="max-w-6xl w-full mx-auto flex flex-wrap items-center justify-between gap-4 pt-2 pb-12">
+          <div className="flex items-center gap-2 bg-stone-950/90 border border-stone-800 px-3.5 py-2 rounded-full">
+            <Dices className="w-4 h-4 text-amber-400" />
+            <span className="text-xs text-stone-400">{t.runSeedLabel}:</span>
+            <input
+              type="text"
+              value={runSeed}
+              onChange={(e) => setRunSeed(e.target.value.toUpperCase())}
+              maxLength={14}
+              className="w-28 bg-transparent text-xs font-mono font-bold text-amber-300 outline-none border-b border-stone-700 focus:border-amber-400"
+            />
+            <button
+              type="button"
+              onClick={() => setRunSeed(generateRunSeed())}
+              className="px-2 py-0.5 rounded-full bg-stone-900 hover:bg-stone-800 border border-stone-700 text-[10px] text-stone-300 cursor-pointer"
+            >
+              {t.randomSeedBtn}
+            </button>
+          </div>
+
           <button
             disabled={selectedRoster.length !== 4}
             onClick={startNewExpedition}
@@ -722,6 +966,23 @@ export default function RoguelikeExpeditionManager() {
             <Play className="w-4 h-4 fill-current" /> {t.startExpedition}
           </button>
         </footer>
+
+        <AnimatePresence>
+          {achievementToast && (
+            <motion.div
+              initial={{ y: -30, opacity: 0 }}
+              animate={{ y: 0, opacity: 1 }}
+              exit={{ y: -30, opacity: 0 }}
+              className="fixed top-5 left-1/2 -translate-x-1/2 z-50 px-5 py-2.5 rounded-full bg-stone-950/95 border border-amber-400 shadow-2xl flex items-center gap-2 text-xs"
+            >
+              <Award className="w-4 h-4 text-amber-400" />
+              <span className="font-bold text-amber-300">
+                {locale === 'zh' ? `成就解锁：${achievementToast.name}` : `Deed Unlocked: ${achievementToast.nameEn}`}
+              </span>
+              <span className="text-emerald-300 font-bold">+{achievementToast.rewardShards}</span>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
     );
   }
@@ -1080,6 +1341,23 @@ export default function RoguelikeExpeditionManager() {
           </div>
         )}
       </main>
+
+      <AnimatePresence>
+        {achievementToast && (
+          <motion.div
+            initial={{ y: -30, opacity: 0 }}
+            animate={{ y: 0, opacity: 1 }}
+            exit={{ y: -30, opacity: 0 }}
+            className="fixed top-5 left-1/2 -translate-x-1/2 z-50 px-5 py-2.5 rounded-full bg-stone-950/95 border border-amber-400 shadow-2xl flex items-center gap-2 text-xs"
+          >
+            <Award className="w-4 h-4 text-amber-400" />
+            <span className="font-bold text-amber-300">
+              {locale === 'zh' ? `成就解锁：${achievementToast.name}` : `Deed Unlocked: ${achievementToast.nameEn}`}
+            </span>
+            <span className="text-emerald-300 font-bold">+{achievementToast.rewardShards}</span>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

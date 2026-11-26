@@ -3,6 +3,12 @@ import { SupplyDefinition } from './supplies';
 
 export type ArkMiracleType = 'CLOUD_SHIELD' | 'SINAI_THUNDER' | 'MOSES_STAFF';
 
+export interface CombatMetrics {
+  stunsInflicted: number;
+  virtuesTriggered: number;
+  burnDetonations: number;
+}
+
 export interface CombatSnapshot {
   turn: number;
   faith: number;
@@ -16,6 +22,7 @@ export interface CombatSnapshot {
   equippedRelics: RelicDefinition[];
   equippedSupplies: SupplyDefinition[];
   logs: CombatLogEntry[];
+  metrics: CombatMetrics;
   result: 'ONGOING' | 'VICTORY' | 'DEFEAT';
 }
 
@@ -58,6 +65,11 @@ export class CombatEngine {
           type: 'NORMAL',
         },
       ],
+      metrics: {
+        stunsInflicted: 0,
+        virtuesTriggered: 0,
+        burnDetonations: 0,
+      },
       result: 'ONGOING',
     };
 
@@ -91,6 +103,11 @@ export class CombatEngine {
           e.atk = Math.round(e.atk * 0.85);
         }
       });
+    }
+
+    if (this.hasRelic('RELIC_MANNA_JAR')) {
+      this.state.faith = Math.min(this.state.maxFaith, this.state.faith + 12);
+      this.addLog('【圣物：金罐盛装的玛拿】开局约柜信力 +12！', 'SYNERGY');
     }
   }
 
@@ -134,6 +151,13 @@ export class CombatEngine {
     } else {
       this.state.canReposition = false;
       this.addLog(`【战术整队】${hero.name} 向前跨步进入 ${hero.position} 号位！`);
+    }
+    if (this.hasRelic('RELIC_DEBORAH_PALM')) {
+      this.state.party.forEach((p) => {
+        if (p.hp > 0) this.addStatus(p, { type: 'BLESSING', stacks: 1, duration: 2 });
+      });
+      this.state.faith = Math.min(this.state.maxFaith, this.state.faith + 4);
+      this.addLog('【圣物：棕树下的审断冠冕】全队获得 1 层【祝福】并恢复 4 信力！', 'SYNERGY');
     }
     return { ...this.state };
   }
@@ -207,6 +231,14 @@ export class CombatEngine {
     });
 
     this.addLog(`【战备供给：${supply.name}】${supply.description}`, 'MIRACLE');
+    if (this.hasRelic('RELIC_MANNA_JAR')) {
+      this.state.party.forEach((p) => {
+        if (p.hp <= 0) return;
+        this.grantShield(p, 10);
+        this.applyStress(p, -10);
+      });
+      this.addLog('【圣物：金罐盛装的玛拿】物资共振！全队额外 +10 圣盾并安抚 10 压力！', 'SYNERGY');
+    }
     return { ...this.state };
   }
 
@@ -357,6 +389,7 @@ export class CombatEngine {
         hero.afflictionName = '先知恩膏 · 烈火之心';
         hero.stress = 20;
         hero.atk = Math.round(hero.atk * 1.4);
+        this.state.metrics.virtuesTriggered += 1;
         this.addLog(`【先知觉醒！】${hero.name} 被圣灵充满！攻击力暴涨 40%！`, 'MIRACLE');
       } else {
         hero.state = 'AFFLICTED';
@@ -411,6 +444,7 @@ export class CombatEngine {
 
     if (skill.targetType === 'ENEMY_SINGLE') {
       const target = this.state.enemies.find((e) => e.id === targetId && e.hp > 0)!;
+      const hadBurnBeforeHit = this.getStatusStacks(target, 'BURN') > 0;
       let mult = ((skill.damageMultiplier || 1) + lowHpBonus) * blessingMult;
       if (skill.id === 'SK_GIANT_SLAYER' && target.statuses.length > 0) {
         mult += 0.5;
@@ -419,6 +453,12 @@ export class CombatEngine {
       this.applyDamage(target, dmg);
       this.addLog(`${actor.name} 施展【${skill.name}】，对 ${target.name} 造成 ${dmg} 点伤害！`);
 
+      if (hadBurnBeforeHit && this.hasRelic('RELIC_CARMEL_ALTAR')) {
+        this.state.faith = Math.min(this.state.maxFaith, this.state.faith + 4);
+        if (target.hp > 0) this.addStatus(target, { type: 'BURN', stacks: 1, duration: 3 });
+        this.addLog(`【圣物：迦密山十二石祭坛】灼炎共鸣！信力 +4 并追加 1 层灼烧！`, 'SYNERGY');
+      }
+
       if (skill.detonateBurnPerStack && target.hp > 0) {
         const burnStacks = this.getStatusStacks(target, 'BURN');
         if (burnStacks > 0) {
@@ -426,16 +466,30 @@ export class CombatEngine {
           const burstDmg = burnStacks * (skill.detonateBurnPerStack + extraBurn);
           target.statuses = target.statuses.filter((s) => s.type !== 'BURN');
           this.applyDamage(target, burstDmg, true);
+          this.state.metrics.burnDetonations += 1;
           this.addLog(
             `【天火引爆！】${actor.name} 引爆 ${target.name} 身上 ${burnStacks} 层灼烧，造成 ${burstDmg} 点神圣真伤！`,
             'SYNERGY'
           );
+          if (this.hasRelic('RELIC_CARMEL_ALTAR')) {
+            this.state.faith = Math.min(this.state.maxFaith, this.state.faith + 4);
+            if (target.hp > 0) this.addStatus(target, { type: 'BURN', stacks: 1, duration: 3 });
+            this.addLog(`【圣物：迦密山十二石祭坛】引爆余焰再燃！信力 +4！`, 'SYNERGY');
+          }
         }
       }
 
       if (skill.applyStatus && target.hp > 0) {
         this.addStatus(target, { ...skill.applyStatus });
         if (skill.applyStatus.type === 'BURN') this.triggerRelicSynergies('ON_BURN_APPLIED');
+        if (skill.applyStatus.type === 'STUN') {
+          this.state.metrics.stunsInflicted += 1;
+          if (this.hasRelic('RELIC_SAMSON_CHAINS')) {
+            this.applyDamage(target, 18, true);
+            this.state.party.forEach((p) => this.applyStress(p, -8));
+            this.addLog(`【圣物：以坦磐石断索】震慑破招！对 ${target.name} 造成 18 点真伤，全队压力 -8！`, 'SYNERGY');
+          }
+        }
       }
 
       if (skill.stressDelta) {
@@ -448,21 +502,37 @@ export class CombatEngine {
           `【阵型扰乱】${target.name} 被强行${skill.displacement < 0 ? '拉拽至前排' : '击退至后排'}（当前 ${target.position} 号位）！`,
           'SYNERGY'
         );
+        if (skill.displacement > 1 && this.hasRelic('RELIC_SAMSON_CHAINS') && skill.applyStatus?.type !== 'STUN') {
+          this.applyDamage(target, 18, true);
+          this.state.party.forEach((p) => this.applyStress(p, -8));
+          this.addLog(`【圣物：以坦磐石断索】强力击退碎甲！对 ${target.name} 造成 18 点真伤，全队压力 -8！`, 'SYNERGY');
+        }
       }
     } else if (skill.targetType === 'ENEMY_ALL') {
+      let carmelProcced = false;
       this.state.enemies.forEach((e) => {
         if (e.hp <= 0) return;
+        const hadBurn = this.getStatusStacks(e, 'BURN') > 0;
         if (skill.stripEnemyShield) {
           e.statuses = e.statuses.filter((s) => s.type !== 'SHIELD');
         }
         if (skill.damageMultiplier) {
           const dmg = Math.round(actor.atk * (skill.damageMultiplier + lowHpBonus) * blessingMult);
           this.applyDamage(e, dmg);
+          if (hadBurn && this.hasRelic('RELIC_CARMEL_ALTAR')) {
+            carmelProcced = true;
+            if (e.hp > 0) this.addStatus(e, { type: 'BURN', stacks: 1, duration: 3 });
+          }
         }
         if (skill.applyStatus && e.hp > 0) {
           this.addStatus(e, { ...skill.applyStatus });
+          if (skill.applyStatus.type === 'STUN') this.state.metrics.stunsInflicted += 1;
         }
       });
+      if (carmelProcced) {
+        this.state.faith = Math.min(this.state.maxFaith, this.state.faith + 4);
+        this.addLog(`【圣物：迦密山十二石祭坛】群体烈焰共鸣！信力 +4 并追加灼烧！`, 'SYNERGY');
+      }
       if (skill.stressDelta) {
         this.state.party.forEach((p) => this.applyStress(p, skill.stressDelta!));
       }
@@ -498,6 +568,13 @@ export class CombatEngine {
         `【圣约号令】${actor.name} 施展【${skill.name}】调遣 ${target.name}（当前 ${target.position} 号位）并赐予祝福！`,
         'SYNERGY'
       );
+      if (skill.displacement && this.hasRelic('RELIC_DEBORAH_PALM')) {
+        this.state.party.forEach((p) => {
+          if (p.hp > 0) this.addStatus(p, { type: 'BLESSING', stacks: 1, duration: 2 });
+        });
+        this.state.faith = Math.min(this.state.maxFaith, this.state.faith + 4);
+        this.addLog('【圣物：棕树下的审断冠冕】调遣共鸣！全队 +1【祝福】并 +4 信力！', 'SYNERGY');
+      }
     } else if (skill.targetType === 'ALLY_ALL' || skill.targetType === 'SELF') {
       const targets = skill.targetType === 'SELF' ? [actor] : this.state.party.filter((p) => p.hp > 0);
       targets.forEach((t) => {

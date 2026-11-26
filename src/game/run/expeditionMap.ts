@@ -29,8 +29,11 @@ export const CHAPTER_METADATA: Record<1 | 2 | 3, { name: string; subtitle: strin
   3: { name: '第三章：约旦河与迦南诸城', subtitle: '吹响羊角号，攻克应许之地的最后壁垒', bossTitle: '耶利哥重城内殿 · 迦南诸王盟主' },
 };
 
-// 程序化生成每一章的 6 层分支地图（每次进入新章节都会动态随机生成不同路径组合）
-export function generateProceduralChapterMap(chapter: 1 | 2 | 3): MapNode[][] {
+// 程序化生成每一章的 6 层分支地图（支持传入随机种子 RNG，默认 Math.random）
+export function generateProceduralChapterMap(
+  chapter: 1 | 2 | 3,
+  rng: () => number = Math.random
+): MapNode[][] {
   const layers: MapNode[][] = [];
 
   // 第 1 层：固定遭遇战热身
@@ -54,8 +57,8 @@ export function generateProceduralChapterMap(chapter: 1 | 2 | 3): MapNode[][] {
 
   for (let l = 2; l <= 5; l++) {
     // 保证第 5 层必有至少一个祭坛供战前休整
-    const leftPick = pool[Math.floor(Math.random() * pool.length)];
-    let rightPick = l === 5 ? pool[2] : pool[Math.floor(Math.random() * pool.length)];
+    const leftPick = pool[Math.floor(rng() * pool.length)];
+    let rightPick = l === 5 ? pool[2] : pool[Math.floor(rng() * pool.length)];
     if (rightPick.type === leftPick.type && l !== 5) {
       rightPick = pool[(pool.indexOf(leftPick) + 1) % pool.length];
     }
@@ -64,14 +67,14 @@ export function generateProceduralChapterMap(chapter: 1 | 2 | 3): MapNode[][] {
       {
         id: `C${chapter}_L${l}_0`,
         layer: l,
-        title: leftPick.titles[Math.floor(Math.random() * leftPick.titles.length)],
+        title: leftPick.titles[Math.floor(rng() * leftPick.titles.length)],
         subtitle: leftPick.sub,
         type: leftPick.type,
       },
       {
         id: `C${chapter}_L${l}_1`,
         layer: l,
-        title: rightPick.titles[Math.floor(Math.random() * rightPick.titles.length)],
+        title: rightPick.titles[Math.floor(rng() * rightPick.titles.length)],
         subtitle: rightPick.sub,
         type: rightPick.type,
       },

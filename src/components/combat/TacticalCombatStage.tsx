@@ -2,7 +2,7 @@
 
 import React, { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { CombatEngine, CombatSnapshot, ArkMiracleType } from '@/game/combat/CombatEngine';
+import { CombatEngine, CombatSnapshot, CombatMetrics, ArkMiracleType } from '@/game/combat/CombatEngine';
 import { Combatant, Skill, RelicDefinition } from '@/game/combat/types';
 import { SupplyDefinition } from '@/game/combat/supplies';
 import { UnitArtwork } from './UnitArtwork';
@@ -48,7 +48,11 @@ interface TacticalCombatStageProps {
   equippedRelics: RelicDefinition[];
   initialSupplies?: SupplyDefinition[];
   ascensionLevel?: number;
-  onVictory: (survivingParty: Combatant[], survivingSupplies?: SupplyDefinition[]) => void;
+  onVictory: (
+    survivingParty: Combatant[],
+    survivingSupplies?: SupplyDefinition[],
+    metrics?: CombatMetrics
+  ) => void;
   onDefeatRestart: () => void;
 }
 
@@ -516,7 +520,7 @@ export default function TacticalCombatStage({
               <button
                 onClick={() => {
                   combatAudio.playHolyFire();
-                  onVictory(snap.party, snap.equippedSupplies);
+                  onVictory(snap.party, snap.equippedSupplies, snap.metrics);
                 }}
                 className="inline-flex items-center gap-2 px-7 py-3 bg-amber-500 hover:bg-amber-400 text-stone-950 font-bold text-sm rounded-full shadow-lg transition cursor-pointer"
               >

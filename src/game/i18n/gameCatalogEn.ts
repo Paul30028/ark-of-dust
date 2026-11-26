@@ -226,6 +226,22 @@ export const RELIC_TEXT_EN: Record<string, { name: string; description: string }
     name: "Rahab's Scarlet Cord",
     description: 'Heroes below 35% HP deal +40% DMG and gain +8 Shield at turn start.',
   },
+  RELIC_DEBORAH_PALM: {
+    name: 'Crown Under the Palm',
+    description: '[Blessing] Repositioning an ally or advancing grants Party +1 Blessing & +4 Faith.',
+  },
+  RELIC_CARMEL_ALTAR: {
+    name: 'Twelve-Stone Carmel Altar',
+    description: '[Fire] Detonating Burn or hitting a burning foe restores +4 Faith & inflicts +1 Burn.',
+  },
+  RELIC_SAMSON_CHAINS: {
+    name: 'Shattered Etam Chains',
+    description: 'Inflicting Stun or 2+ rank Knockback deals 18 True DMG & calms Party -8 Stress.',
+  },
+  RELIC_MANNA_JAR: {
+    name: 'Golden Jar of Manna',
+    description: 'Battle start: +12 Faith. Using a Supply grants Party +10 Shield & -10 Stress.',
+  },
 };
 
 export const PLAGUE_TEXT_EN: { name: string; desc: string }[] = [

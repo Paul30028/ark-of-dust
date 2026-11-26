@@ -1,9 +1,14 @@
+import { Combatant, RelicDefinition } from '../combat/types';
+import { SupplyDefinition } from '../combat/supplies';
+import { MapNode } from '../run/expeditionMap';
+
 export interface VictoryRecord {
   id: string;
   date: string;
   ascension: number;
   heroNames: string[];
   relicCount: number;
+  seed?: string;
 }
 
 export interface MetaSaveData {
@@ -13,6 +18,19 @@ export interface MetaSaveData {
   selectedAscension: number;
   totalVictories: number;
   victoryHistory: VictoryRecord[];
+  unlockedAchievementIds: string[];
+}
+
+export interface ActiveRunSave {
+  seed: string;
+  chapter: 1 | 2 | 3;
+  currentLayer: number;
+  mapLayers: MapNode[][];
+  party: Combatant[];
+  equippedRelics: RelicDefinition[];
+  supplies: SupplyDefinition[];
+  selectedRoster: string[];
+  ascension: number;
 }
 
 export const PLAGUE_ASCENSIONS: { level: number; name: string; desc: string }[] = [
@@ -29,6 +47,7 @@ export const PLAGUE_ASCENSIONS: { level: number; name: string; desc: string }[] 
 ];
 
 const STORAGE_KEY = 'ark-of-dust-meta-v2';
+const ACTIVE_RUN_KEY = 'ark-of-dust-active-run-v1';
 
 export const DEFAULT_META_SAVE: MetaSaveData = {
   starShards: 120,
@@ -37,6 +56,7 @@ export const DEFAULT_META_SAVE: MetaSaveData = {
   selectedAscension: 0,
   totalVictories: 0,
   victoryHistory: [],
+  unlockedAchievementIds: [],
 };
 
 export function loadMetaSave(): MetaSaveData {
@@ -45,7 +65,12 @@ export function loadMetaSave(): MetaSaveData {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
-      return { ...DEFAULT_META_SAVE, ...parsed, victoryHistory: parsed.victoryHistory || [] };
+      return {
+        ...DEFAULT_META_SAVE,
+        ...parsed,
+        victoryHistory: parsed.victoryHistory || [],
+        unlockedAchievementIds: parsed.unlockedAchievementIds || [],
+      };
     }
   } catch {}
   return DEFAULT_META_SAVE;
@@ -55,5 +80,32 @@ export function saveMetaData(data: MetaSaveData) {
   if (typeof window === 'undefined') return;
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+  } catch {}
+}
+
+export function loadActiveRun(): ActiveRunSave | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = localStorage.getItem(ACTIVE_RUN_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as ActiveRunSave;
+    if (parsed && Array.isArray(parsed.party) && parsed.party.length > 0 && Array.isArray(parsed.mapLayers)) {
+      return parsed;
+    }
+  } catch {}
+  return null;
+}
+
+export function saveActiveRun(run: ActiveRunSave) {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(ACTIVE_RUN_KEY, JSON.stringify(run));
+  } catch {}
+}
+
+export function clearActiveRun() {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.removeItem(ACTIVE_RUN_KEY);
   } catch {}
 }
