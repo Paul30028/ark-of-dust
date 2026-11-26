@@ -6,13 +6,13 @@ import { CombatEngine, CombatSnapshot, CombatMetrics, ArkMiracleType } from '@/g
 import { Combatant, Skill, RelicDefinition } from '@/game/combat/types';
 import { SupplyDefinition } from '@/game/combat/supplies';
 import { UnitArtwork } from './UnitArtwork';
+import { SkillEmblem, RelicEmblem } from './CardAndRelicEmblems';
 import { combatAudio } from '@/game/audio/CombatAudio';
 import { useGlobalLocale } from '@/game/i18n/LocaleContext';
 import { getCombatantDisplay, getRelicText, getSkillText } from '@/game/i18n/gameCatalogEn';
 import {
   Shield,
   Flame,
-  Sparkles,
   Swords,
   RotateCcw,
   Eye,
@@ -90,6 +90,8 @@ export default function TacticalCombatStage({
   const [showLogDrawer, setShowLogDrawer] = useState<boolean>(false);
 
   const [shake, setShake] = useState<boolean>(false);
+  const [actingUnitId, setActingUnitId] = useState<string | null>(null);
+  const [hitSide, setHitSide] = useState<'LEFT' | 'RIGHT' | null>(null);
   const [vfx, setVfx] = useState<VisualEffect | null>(null);
   const [floatingTexts, setFloatingTexts] = useState<FloatingText[]>([]);
 
@@ -100,7 +102,11 @@ export default function TacticalCombatStage({
     color: string
   ) => {
     setShake(true);
-    setTimeout(() => setShake(false), 320);
+    setHitSide(side);
+    setTimeout(() => {
+      setShake(false);
+      setHitSide(null);
+    }, 320);
 
     const vfxId = `${Date.now()}-${Math.random()}`;
     setVfx({ id: vfxId, type: vfxType, targetSide: side });
@@ -126,6 +132,8 @@ export default function TacticalCombatStage({
     }
 
     setPendingAllySkill(null);
+    setActingUnitId(selectedHeroId);
+    setTimeout(() => setActingUnitId((prev) => (prev === selectedHeroId ? null : prev)), 280);
 
     if (skill.applyStatus?.type === 'BURN' || skill.detonateBurnPerStack || skill.id === 'SK_BLINDING_GLORY') {
       combatAudio.playHolyFire();
@@ -281,29 +289,32 @@ export default function TacticalCombatStage({
       ? 'radial-gradient(circle at 50% 35%, rgba(153, 27, 27, 0.24) 0%, rgba(28, 20, 18, 0.88) 55%, #090606 100%)'
       : 'radial-gradient(circle at 50% 35%, rgba(180, 83, 9, 0.22) 0%, rgba(28, 25, 23, 0.85) 55%, #090706 100%)';
 
+  const paintedBgSrc = chapter === 1 ? '/art/bg_ch1.png' : chapter === 2 ? '/art/bg_ch2.png' : null;
+
   return (
     <motion.div
       animate={shake ? { x: [-8, 8, -5, 5, 0], y: [3, -3, 2, -2, 0] } : {}}
       transition={{ duration: 0.3 }}
       className="relative w-screen h-screen overflow-hidden bg-[#0c0907] text-stone-200 font-serif select-none flex flex-col justify-between"
     >
+      {paintedBgSrc && (
+        <img
+          src={paintedBgSrc}
+          alt={`Chapter ${chapter} stage`}
+          className="absolute inset-0 w-full h-full object-cover object-center opacity-55 pointer-events-none select-none"
+        />
+      )}
       <div className="absolute inset-0 pointer-events-none" style={{ background: chapterBackdrop }} />
-      {/* 章节地标剪影轮廓 */}
-      <svg
-        viewBox="0 0 1200 220"
-        preserveAspectRatio="none"
-        className="absolute bottom-44 inset-x-0 w-full h-36 opacity-15 pointer-events-none"
-      >
-        {chapter === 1 && (
-          <path d="M0,220 L0,140 L180,100 L340,150 L540,95 L720,155 L920,110 L1100,145 L1200,120 L1200,220 Z" fill="#f59e0b" />
-        )}
-        {chapter === 2 && (
-          <path d="M0,220 L120,150 L290,70 L460,155 L610,35 L780,150 L960,85 L1120,160 L1200,130 L1200,220 Z" fill="#38bdf8" />
-        )}
-        {chapter === 3 && (
+      {/* 章节地标剪影轮廓（无手绘大图时作为氛围衬底） */}
+      {!paintedBgSrc && (
+        <svg
+          viewBox="0 0 1200 220"
+          preserveAspectRatio="none"
+          className="absolute bottom-44 inset-x-0 w-full h-36 opacity-20 pointer-events-none"
+        >
           <path d="M0,220 L0,120 L90,120 L90,95 L130,95 L130,120 L260,120 L260,80 L330,80 L330,120 L860,120 L860,70 L950,70 L950,120 L1080,120 L1080,95 L1140,95 L1140,120 L1200,120 L1200,220 Z" fill="#ef4444" />
-        )}
-      </svg>
+        </svg>
+      )}
       <div className="absolute bottom-0 inset-x-0 h-56 bg-gradient-to-t from-black via-stone-950/95 to-transparent pointer-events-none" />
 
       {/* 顶部 HUD + 约柜主动神迹释放栏 */}
@@ -378,7 +389,7 @@ export default function TacticalCombatStage({
                 key={relic.id}
                 className="group relative w-9 h-9 rounded-full bg-gradient-to-b from-amber-900/60 to-stone-950 border border-amber-600/70 flex items-center justify-center cursor-help hover:scale-110 transition"
               >
-                <Sparkles className="w-4 h-4 text-amber-300" />
+                <RelicEmblem relic={relic} className="w-5 h-5" />
                 <div className="hidden group-hover:block absolute top-full right-0 mt-3 w-72 p-3.5 rounded-xl bg-stone-950/95 border border-amber-500/70 text-xs text-stone-200 leading-relaxed shadow-2xl z-50">
                   <div className="font-bold text-amber-400 text-sm mb-1">{rText.name}</div>
                   {rText.description}
@@ -472,6 +483,8 @@ export default function TacticalCombatStage({
               unit={hero}
               isSelected={hero.id === selectedHeroId}
               hasActed={snap.actedHeroIds.includes(hero.id)}
+              isActing={hero.id === actingUnitId}
+              isHit={hitSide === 'LEFT' && hero.hp > 0}
               isAllyTargetable={Boolean(pendingAllySkill) && hero.hp > 0}
               onClick={() => {
                 if (hero.hp <= 0) return;
@@ -495,6 +508,7 @@ export default function TacticalCombatStage({
               key={enemy.id}
               unit={enemy}
               isSelected={enemy.id === selectedEnemyId}
+              isHit={hitSide === 'RIGHT' && enemy.hp > 0}
               onClick={() => enemy.hp > 0 && setSelectedEnemyId(enemy.id)}
             />
           ))}
@@ -652,11 +666,14 @@ export default function TacticalCombatStage({
                     }`}
                   >
                     <div>
-                      <div className="flex items-center justify-between border-b border-amber-900/40 pb-1.5">
-                        <span className={`font-bold text-sm truncate pr-1 ${sk.level > 0 ? 'text-amber-300' : 'text-amber-100'}`}>
-                          <span className="text-[10px] text-stone-400 mr-1">[{index + 1}]</span>
-                          {skText.name}
-                        </span>
+                      <div className="flex items-center justify-between gap-1.5 border-b border-amber-900/40 pb-1.5">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <SkillEmblem skill={sk} className="w-6 h-6 shrink-0" />
+                          <span className={`font-bold text-sm truncate ${sk.level > 0 ? 'text-amber-300' : 'text-amber-100'}`}>
+                            <span className="text-[10px] text-stone-400 mr-1">[{index + 1}]</span>
+                            {skText.name}
+                          </span>
+                        </div>
                         <span className="w-6 h-6 shrink-0 rounded-full bg-orange-950 border border-orange-500/60 text-orange-300 text-xs font-bold flex items-center justify-center">
                           {sk.faithCost}
                         </span>
@@ -696,12 +713,16 @@ function StageUnitSprite({
   unit,
   isSelected,
   hasActed = false,
+  isActing = false,
+  isHit = false,
   isAllyTargetable = false,
   onClick,
 }: {
   unit: Combatant;
   isSelected: boolean;
   hasActed?: boolean;
+  isActing?: boolean;
+  isHit?: boolean;
   isAllyTargetable?: boolean;
   onClick: () => void;
 }) {
@@ -719,18 +740,22 @@ function StageUnitSprite({
       onClick={onClick}
       animate={
         isDead
-          ? { opacity: 0.2, y: 12 }
+          ? { opacity: 0.2, y: 12, x: 0 }
           : {
+              x: isActing ? (unit.isPlayer ? 24 : -24) : isHit ? (unit.isPlayer ? -8 : 8) : 0,
               y: [0, -4, 0],
               scale: isSelected ? 1.06 : 1,
             }
       }
       transition={{
         layout: { type: 'spring', stiffness: 280, damping: 25 },
+        x: { duration: 0.18 },
         y: { repeat: Infinity, duration: 2.6 + unit.position * 0.3, ease: 'easeInOut' },
         scale: { duration: 0.2 },
       }}
-      className={`relative flex flex-col items-center cursor-pointer group ${isDead ? 'pointer-events-none grayscale' : ''}`}
+      className={`relative flex flex-col items-center cursor-pointer group ${isDead ? 'pointer-events-none grayscale' : ''} ${
+        isHit ? 'brightness-150' : ''
+      }`}
     >
       <div className="mb-1 flex items-center gap-1">
         <span className="px-2 py-0.2 rounded bg-stone-950/90 border border-stone-700 text-[10px] text-stone-400 font-bold">

@@ -40,3 +40,12 @@
 ## 4. 后续扩展方向（Planned）
 - 每日挑战固定种子榜、无尽十灾模式与更多支派英雄拓展。
 
+
+## 8. 商业化双轨美术升级（方案 C）
+- **双轨混排渲染管线（`src/components/combat/UnitArtwork.tsx`、`TacticalCombatStage.tsx`）：** 建立 `public/art/` 手绘资源映射表（`PAINTED_SPRITE_MAP`）与章节背景直载机制；在手绘资源尚未补齐时自动无缝降级为统一地面基线对齐的暗黑哥特墨线矢量剪影，保证全流程稳定可玩。
+- **已合入高精手绘资产：**
+  - `public/art/bg_ch1.png`（第一章·红海西侧旷野战场底图）
+  - `public/art/bg_ch2.png`（第二章·西奈山脚磐石战场底图）
+  - `public/art/hero_levite.png`（以利亚撒透明抠像立绘）
+- **矢量徽章与战斗演出（`CardAndRelicEmblems.tsx`、`TacticalCombatStage.tsx`）：** 新增技能卡专属徽记 `SkillEmblem` 与圣物专属徽记 `RelicEmblem`（覆盖 20 件圣物图鉴、选择面板及顶栏槽位），全员单位统一步履基线与敌我朝向，并接入攻击前冲与受击闪白退步动画。
+- **待配额恢复后补全队列：** 其余 7 位英雄立绘、三大章节 Boss/小怪透明抠像与第三章约旦河/耶利哥手绘战场底图。

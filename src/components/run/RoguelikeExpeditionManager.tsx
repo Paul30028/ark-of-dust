@@ -49,6 +49,7 @@ import {
 } from '@/game/i18n/gameCatalogEn';
 import TacticalCombatStage from '@/components/combat/TacticalCombatStage';
 import { UnitArtwork } from '@/components/combat/UnitArtwork';
+import { SkillEmblem, RelicEmblem } from '@/components/combat/CardAndRelicEmblems';
 import { combatAudio } from '@/game/audio/CombatAudio';
 import {
   Swords,
@@ -707,8 +708,11 @@ export default function RoguelikeExpeditionManager() {
                       const rText = getRelicText(r, locale);
                       return (
                         <div key={r.id} className="p-4 rounded-xl bg-stone-900/90 border border-amber-900/50 space-y-1.5">
-                          <div className="flex items-center justify-between">
-                            <span className="font-bold text-amber-200 text-sm">{rText.name}</span>
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2">
+                              <RelicEmblem relic={r} className="w-5 h-5 shrink-0" />
+                              <span className="font-bold text-amber-200 text-sm">{rText.name}</span>
+                            </div>
                             <span className="text-[11px] px-2 py-0.5 rounded bg-amber-950 text-amber-400 border border-amber-800/60">
                               {r.synergyTag === 'FIRE_PILLAR'
                                 ? locale === 'zh' ? '🔥 火柱灼烧流' : '🔥 Fire Pillar'
@@ -1146,7 +1150,10 @@ export default function RoguelikeExpeditionManager() {
                     className="p-6 rounded-2xl bg-gradient-to-b from-[#261d15] to-[#120e0b] border-2 border-amber-700/70 hover:border-amber-400 text-left flex flex-col justify-between space-y-4 shadow-2xl cursor-pointer"
                   >
                     <div className="space-y-2">
-                      <h3 className="text-lg font-bold text-amber-200">{rText.name}</h3>
+                      <div className="flex items-center gap-2.5">
+                        <RelicEmblem relic={relic} className="w-6 h-6 shrink-0" />
+                        <h3 className="text-lg font-bold text-amber-200">{rText.name}</h3>
+                      </div>
                       <p className="text-xs text-stone-300 leading-relaxed">{rText.description}</p>
                     </div>
                     <div className="text-xs text-amber-400 font-bold text-right">{t.relicPickBtn}</div>
@@ -1184,7 +1191,10 @@ export default function RoguelikeExpeditionManager() {
                         </span>
                         <span className="text-orange-300 font-bold">{sk.faithCost} Faith</span>
                       </div>
-                      <h3 className="text-lg font-bold text-sky-200">{skText.name}</h3>
+                      <div className="flex items-center gap-2.5">
+                        <SkillEmblem skill={sk} className="w-8 h-8 shrink-0" />
+                        <h3 className="text-lg font-bold text-sky-200">{skText.name}</h3>
+                      </div>
                       <p className="text-xs text-stone-300 leading-relaxed">{skText.description}</p>
                     </div>
                     <div className="text-xs text-sky-400 font-bold text-right">{t.skillPickBtn}</div>
