@@ -9,6 +9,7 @@ import {
   upgradeSkill,
 } from '@/game/combat/entities';
 import { ALL_RELICS } from '@/game/combat/relics';
+import { ALL_SUPPLIES, MAX_SUPPLIES, SupplyDefinition } from '@/game/combat/supplies';
 import { Combatant, RelicDefinition, Skill } from '@/game/combat/types';
 import { createChapterEncounter } from '@/game/run/encounters';
 import {
@@ -26,6 +27,15 @@ import {
   PLAGUE_ASCENSIONS,
 } from '@/game/meta/progression';
 import { useGlobalLocale } from '@/game/i18n/LocaleContext';
+import {
+  getChapterText,
+  getDecreeText,
+  getHeroText,
+  getNodeText,
+  getPlagueText,
+  getRelicText,
+  getSkillText,
+} from '@/game/i18n/gameCatalogEn';
 import TacticalCombatStage from '@/components/combat/TacticalCombatStage';
 import { UnitArtwork } from '@/components/combat/UnitArtwork';
 import { combatAudio } from '@/game/audio/CombatAudio';
@@ -47,6 +57,7 @@ import {
   Play,
   Library,
   X,
+  FlaskConical,
 } from 'lucide-react';
 
 type RunPhase =
@@ -83,6 +94,7 @@ export default function RoguelikeExpeditionManager() {
 
   const [party, setParty] = useState<Combatant[]>([]);
   const [equippedRelics, setEquippedRelics] = useState<RelicDefinition[]>([ALL_RELICS[0]]);
+  const [supplies, setSupplies] = useState<SupplyDefinition[]>([ALL_SUPPLIES[0], ALL_SUPPLIES[1]]);
   const [draftRelics, setDraftRelics] = useState<RelicDefinition[]>([]);
   const [draftSkills, setDraftSkills] = useState<Skill[]>([]);
   const [currentEnemies, setCurrentEnemies] = useState<Combatant[]>([]);
@@ -123,6 +135,7 @@ export default function RoguelikeExpeditionManager() {
     combatAudio.playHolyFire();
     setParty(buildPartyFromSelection(selectedRoster));
     setEquippedRelics([ALL_RELICS[0]]);
+    setSupplies([ALL_SUPPLIES[0], ALL_SUPPLIES[1]]);
     setChapter(1);
     setMapLayers(generateProceduralChapterMap(1));
     setCurrentLayer(1);
@@ -173,12 +186,19 @@ export default function RoguelikeExpeditionManager() {
     }
   };
 
-  const handleCombatVictory = (survivingParty: Combatant[]) => {
+  const handleCombatVictory = (survivingParty: Combatant[], survivingSupplies?: SupplyDefinition[]) => {
     const cleanedParty = survivingParty.map((p) => ({
       ...p,
       statuses: [],
     }));
     setParty(cleanedParty);
+
+    const baseSupplies = survivingSupplies ? [...survivingSupplies] : [...supplies];
+    if (baseSupplies.length < MAX_SUPPLIES) {
+      const randSup = ALL_SUPPLIES[Math.floor(Math.random() * ALL_SUPPLIES.length)];
+      baseSupplies.push(randSup);
+    }
+    setSupplies(baseSupplies);
 
     if (activeNode?.type === 'BOSS') {
       if (chapter === 3) {
@@ -240,8 +260,19 @@ export default function RoguelikeExpeditionManager() {
     advanceMapLayerOrChapter();
   };
 
-  const handleAltarAction = (mode: 'HEAL' | 'CALM') => {
+  const handleAltarAction = (mode: 'HEAL' | 'CALM' | 'SUPPLY') => {
     combatAudio.playShieldBlessing();
+    if (mode === 'SUPPLY') {
+      setSupplies((prev) => {
+        const next = [...prev];
+        while (next.length < MAX_SUPPLIES && next.length - prev.length < 2) {
+          next.push(ALL_SUPPLIES[Math.floor(Math.random() * ALL_SUPPLIES.length)]);
+        }
+        return next;
+      });
+      advanceMapLayerOrChapter();
+      return;
+    }
     const healRatio = meta.selectedAscension >= 4 ? 0.25 : 0.4;
     setParty((prev) =>
       prev.map((p) => {
@@ -325,7 +356,8 @@ export default function RoguelikeExpeditionManager() {
   };
 
   if (phase === 'SANCTUARY_SETUP') {
-    const currentPlague = PLAGUE_ASCENSIONS[meta.selectedAscension] || PLAGUE_ASCENSIONS[0];
+    const rawPlague = PLAGUE_ASCENSIONS[meta.selectedAscension] || PLAGUE_ASCENSIONS[0];
+    const currentPlague = getPlagueText(meta.selectedAscension, rawPlague, locale);
 
     return (
       <div className="min-h-screen bg-[#0b0907] text-stone-200 font-serif p-6 flex flex-col justify-between select-none relative">
@@ -513,25 +545,29 @@ export default function RoguelikeExpeditionManager() {
 
                 {compendiumTab === 'RELICS' ? (
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    {ALL_RELICS.map((r) => (
-                      <div key={r.id} className="p-4 rounded-xl bg-stone-900/90 border border-amber-900/50 space-y-1.5">
-                        <div className="flex items-center justify-between">
-                          <span className="font-bold text-amber-200 text-sm">{r.name}</span>
-                          <span className="text-[11px] px-2 py-0.5 rounded bg-amber-950 text-amber-400 border border-amber-800/60">
-                            {r.synergyTag === 'FIRE_PILLAR'
-                              ? '🔥 火柱灼烧流'
-                              : r.synergyTag === 'MARTYR_REFLECT'
-                              ? '🐍 殉道反伤流'
-                              : '📯 号角圣咏流'}
-                          </span>
+                    {ALL_RELICS.map((r) => {
+                      const rText = getRelicText(r, locale);
+                      return (
+                        <div key={r.id} className="p-4 rounded-xl bg-stone-900/90 border border-amber-900/50 space-y-1.5">
+                          <div className="flex items-center justify-between">
+                            <span className="font-bold text-amber-200 text-sm">{rText.name}</span>
+                            <span className="text-[11px] px-2 py-0.5 rounded bg-amber-950 text-amber-400 border border-amber-800/60">
+                              {r.synergyTag === 'FIRE_PILLAR'
+                                ? locale === 'zh' ? '🔥 火柱灼烧流' : '🔥 Fire Pillar'
+                                : r.synergyTag === 'MARTYR_REFLECT'
+                                ? locale === 'zh' ? '🐍 殉道反伤流' : '🐍 Martyr Reflect'
+                                : locale === 'zh' ? '📯 号角圣咏流' : '📯 Shofar Echo'}
+                            </span>
+                          </div>
+                          <p className="text-xs text-stone-300 leading-relaxed">{rText.description}</p>
                         </div>
-                        <p className="text-xs text-stone-300 leading-relaxed">{r.description}</p>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 ) : (
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    {HERO_CATALOG.map((hero) => {
+                    {HERO_CATALOG.map((rawHero) => {
+                      const hero = getHeroText(rawHero, locale);
                       const heroSkills = ALL_HERO_SKILLS.filter((s) => s.heroId === hero.id);
                       return (
                         <div
@@ -553,22 +589,25 @@ export default function RoguelikeExpeditionManager() {
                             </div>
                           </div>
                           <div className="space-y-1.5 border-t border-stone-800 pt-2">
-                            {heroSkills.map((sk) => (
-                              <div key={sk.id} className="text-[11px] leading-snug">
-                                <span className="font-bold text-stone-200">{sk.name}</span>{' '}
-                                <span
-                                  className={`px-1.5 py-0.2 rounded text-[9px] ${
-                                    sk.isStarter
-                                      ? 'bg-stone-800 text-stone-300'
-                                      : 'bg-sky-950 text-sky-300 border border-sky-700/50'
-                                  }`}
-                                >
-                                  {sk.isStarter ? (locale === 'zh' ? '初始' : 'Starter') : locale === 'zh' ? '卷轴研习' : 'Scroll'}
-                                </span>{' '}
-                                <span className="text-orange-300 font-bold">({sk.faithCost} Faith)</span>
-                                <div className="text-stone-400">{sk.description}</div>
-                              </div>
-                            ))}
+                            {heroSkills.map((sk) => {
+                              const skText = getSkillText(sk, locale);
+                              return (
+                                <div key={sk.id} className="text-[11px] leading-snug">
+                                  <span className="font-bold text-stone-200">{skText.name}</span>{' '}
+                                  <span
+                                    className={`px-1.5 py-0.2 rounded text-[9px] ${
+                                      sk.isStarter
+                                        ? 'bg-stone-800 text-stone-300'
+                                        : 'bg-sky-950 text-sky-300 border border-sky-700/50'
+                                    }`}
+                                  >
+                                    {sk.isStarter ? (locale === 'zh' ? '初始' : 'Starter') : locale === 'zh' ? '卷轴研习' : 'Scroll'}
+                                  </span>{' '}
+                                  <span className="text-orange-300 font-bold">({sk.faithCost} Faith)</span>
+                                  <div className="text-stone-400">{skText.description}</div>
+                                </div>
+                              );
+                            })}
                           </div>
                         </div>
                       );
@@ -585,7 +624,8 @@ export default function RoguelikeExpeditionManager() {
             <h2 className="text-base font-bold text-amber-200">{t.step1Title}</h2>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-              {HERO_CATALOG.map((hero) => {
+              {HERO_CATALOG.map((rawHero) => {
+                const hero = getHeroText(rawHero, locale);
                 const isUnlocked = meta.unlockedHeroIds.includes(hero.id);
                 const rosterIndex = selectedRoster.indexOf(hero.id);
                 const isSelected = rosterIndex !== -1;
@@ -687,18 +727,24 @@ export default function RoguelikeExpeditionManager() {
   }
 
   if (phase === 'COMBAT' && activeNode) {
+    const nodeText = getNodeText(activeNode, locale);
     return (
       <TacticalCombatStage
-        encounterTitle={`[Ch.${chapter}] ${activeNode.title}`}
+        encounterTitle={`[Ch.${chapter}] ${nodeText.title}`}
+        chapter={chapter}
         initialParty={party}
         initialEnemies={currentEnemies}
         equippedRelics={equippedRelics}
+        initialSupplies={supplies}
         ascensionLevel={meta.selectedAscension}
         onVictory={handleCombatVictory}
         onDefeatRestart={handleCombatDefeat}
       />
     );
   }
+
+  const chapterText = getChapterText(chapter, CHAPTER_METADATA[chapter], locale);
+  const decreeText = getDecreeText(activeDecree, locale);
 
   return (
     <div className="min-h-screen bg-[#0c0907] text-stone-200 font-serif flex flex-col justify-between p-6 select-none relative overflow-hidden">
@@ -715,7 +761,7 @@ export default function RoguelikeExpeditionManager() {
           <Compass className="w-5 h-5 text-amber-400" />
           <div>
             <div className="text-sm font-bold text-amber-300 tracking-wider">
-              {CHAPTER_METADATA[chapter].name}
+              {chapterText.name}
             </div>
             <div className="text-xs text-stone-400">
               {t.layerProgress}：{currentLayer} / 6 · {t.plagueLevel} {meta.selectedAscension}
@@ -726,7 +772,9 @@ export default function RoguelikeExpeditionManager() {
         <div className="flex items-center gap-3">
           {party.map((hero) => (
             <div key={hero.id} className="text-xs bg-stone-900/90 border border-stone-800 px-3 py-1.5 rounded-lg">
-              <div className="font-bold text-stone-200">{hero.name}</div>
+              <div className="font-bold text-stone-200">
+                {getHeroText({ ...hero, roleDesc: '', unlockCost: 0, baseHp: hero.maxHp, baseAtk: hero.atk, preferredPos: hero.position }, locale).name}
+              </div>
               <div className="flex items-center gap-2 mt-0.5 text-[11px]">
                 <span className="text-red-400 flex items-center gap-0.5">
                   <Heart className="w-3 h-3" /> {hero.hp}/{hero.maxHp}
@@ -740,15 +788,27 @@ export default function RoguelikeExpeditionManager() {
         </div>
 
         <div className="flex items-center gap-2 flex-wrap">
-          {equippedRelics.map((r) => (
+          {supplies.map((sup, idx) => (
             <span
-              key={r.id}
-              title={r.description}
-              className="px-2.5 py-1 rounded-full bg-amber-950/70 border border-amber-600/50 text-amber-300 text-xs flex items-center gap-1 cursor-help"
+              key={`${sup.id}-${idx}`}
+              title={locale === 'zh' ? sup.description : sup.descriptionEn}
+              className="px-2.5 py-1 rounded-full bg-emerald-950/70 border border-emerald-600/50 text-emerald-300 text-xs flex items-center gap-1 cursor-help"
             >
-              <Sparkles className="w-3 h-3" /> {r.name}
+              <FlaskConical className="w-3 h-3" /> {locale === 'zh' ? sup.name : sup.nameEn}
             </span>
           ))}
+          {equippedRelics.map((r) => {
+            const rText = getRelicText(r, locale);
+            return (
+              <span
+                key={r.id}
+                title={rText.description}
+                className="px-2.5 py-1 rounded-full bg-amber-950/70 border border-amber-600/50 text-amber-300 text-xs flex items-center gap-1 cursor-help"
+              >
+                <Sparkles className="w-3 h-3" /> {rText.name}
+              </span>
+            );
+          })}
         </div>
       </header>
 
@@ -757,7 +817,7 @@ export default function RoguelikeExpeditionManager() {
           <div className="space-y-4">
             <div className="text-center space-y-1">
               <h1 className="text-xl font-bold text-amber-300 tracking-widest">
-                {CHAPTER_METADATA[chapter].subtitle}
+                {chapterText.subtitle}
               </h1>
               <p className="text-xs text-stone-400">{t.mapTitle}</p>
             </div>
@@ -770,33 +830,36 @@ export default function RoguelikeExpeditionManager() {
 
                 return (
                   <div key={layerNum} className="flex items-center justify-center gap-5">
-                    {layerNodes.map((node) => (
-                      <motion.button
-                        key={node.id}
-                        disabled={!isCurrent}
-                        whileHover={isCurrent ? { scale: 1.03 } : {}}
-                        onClick={() => handleSelectNode(node)}
-                        className={`w-80 p-3.5 rounded-xl border text-left transition flex items-center gap-3.5 ${
-                          isCurrent
-                            ? 'bg-gradient-to-r from-[#241b14] to-[#17120e] border-amber-500 shadow-[0_0_25px_rgba(245,158,11,0.2)] cursor-pointer'
-                            : isPast
-                            ? 'bg-stone-950/40 border-stone-800/50 opacity-35'
-                            : 'bg-stone-950/70 border-stone-800 opacity-65 cursor-not-allowed'
-                        }`}
-                      >
-                        <div className="w-10 h-10 rounded-full bg-stone-900 border border-amber-700/50 flex items-center justify-center shrink-0">
-                          {node.type === 'COMBAT' && <Swords className="w-4 h-4 text-stone-300" />}
-                          {node.type === 'ELITE' && <Skull className="w-4 h-4 text-red-400" />}
-                          {node.type === 'ALTAR' && <Flame className="w-4 h-4 text-sky-400" />}
-                          {node.type === 'DECREE' && <ScrollText className="w-4 h-4 text-amber-400" />}
-                          {node.type === 'BOSS' && <Crown className="w-5 h-5 text-amber-300" />}
-                        </div>
-                        <div>
-                          <div className="font-bold text-sm text-stone-100">{node.title}</div>
-                          <div className="text-[11px] text-stone-400 mt-0.5 leading-snug">{node.subtitle}</div>
-                        </div>
-                      </motion.button>
-                    ))}
+                    {layerNodes.map((node) => {
+                      const nText = getNodeText(node, locale);
+                      return (
+                        <motion.button
+                          key={node.id}
+                          disabled={!isCurrent}
+                          whileHover={isCurrent ? { scale: 1.03 } : {}}
+                          onClick={() => handleSelectNode(node)}
+                          className={`w-80 p-3.5 rounded-xl border text-left transition flex items-center gap-3.5 ${
+                            isCurrent
+                              ? 'bg-gradient-to-r from-[#241b14] to-[#17120e] border-amber-500 shadow-[0_0_25px_rgba(245,158,11,0.2)] cursor-pointer'
+                              : isPast
+                              ? 'bg-stone-950/40 border-stone-800/50 opacity-35'
+                              : 'bg-stone-950/70 border-stone-800 opacity-65 cursor-not-allowed'
+                          }`}
+                        >
+                          <div className="w-10 h-10 rounded-full bg-stone-900 border border-amber-700/50 flex items-center justify-center shrink-0">
+                            {node.type === 'COMBAT' && <Swords className="w-4 h-4 text-stone-300" />}
+                            {node.type === 'ELITE' && <Skull className="w-4 h-4 text-red-400" />}
+                            {node.type === 'ALTAR' && <Flame className="w-4 h-4 text-sky-400" />}
+                            {node.type === 'DECREE' && <ScrollText className="w-4 h-4 text-amber-400" />}
+                            {node.type === 'BOSS' && <Crown className="w-5 h-5 text-amber-300" />}
+                          </div>
+                          <div>
+                            <div className="font-bold text-sm text-stone-100">{nText.title}</div>
+                            <div className="text-[11px] text-stone-400 mt-0.5 leading-snug">{nText.subtitle}</div>
+                          </div>
+                        </motion.button>
+                      );
+                    })}
                   </div>
                 );
               })}
@@ -812,20 +875,23 @@ export default function RoguelikeExpeditionManager() {
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-              {draftRelics.map((relic) => (
-                <motion.button
-                  key={relic.id}
-                  whileHover={{ y: -8, scale: 1.03 }}
-                  onClick={() => handlePickRelic(relic)}
-                  className="p-6 rounded-2xl bg-gradient-to-b from-[#261d15] to-[#120e0b] border-2 border-amber-700/70 hover:border-amber-400 text-left flex flex-col justify-between space-y-4 shadow-2xl cursor-pointer"
-                >
-                  <div className="space-y-2">
-                    <h3 className="text-lg font-bold text-amber-200">{relic.name}</h3>
-                    <p className="text-xs text-stone-300 leading-relaxed">{relic.description}</p>
-                  </div>
-                  <div className="text-xs text-amber-400 font-bold text-right">{t.relicPickBtn}</div>
-                </motion.button>
-              ))}
+              {draftRelics.map((relic) => {
+                const rText = getRelicText(relic, locale);
+                return (
+                  <motion.button
+                    key={relic.id}
+                    whileHover={{ y: -8, scale: 1.03 }}
+                    onClick={() => handlePickRelic(relic)}
+                    className="p-6 rounded-2xl bg-gradient-to-b from-[#261d15] to-[#120e0b] border-2 border-amber-700/70 hover:border-amber-400 text-left flex flex-col justify-between space-y-4 shadow-2xl cursor-pointer"
+                  >
+                    <div className="space-y-2">
+                      <h3 className="text-lg font-bold text-amber-200">{rText.name}</h3>
+                      <p className="text-xs text-stone-300 leading-relaxed">{rText.description}</p>
+                    </div>
+                    <div className="text-xs text-amber-400 font-bold text-right">{t.relicPickBtn}</div>
+                  </motion.button>
+                );
+              })}
             </div>
           </div>
         )}
@@ -842,6 +908,7 @@ export default function RoguelikeExpeditionManager() {
             <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
               {draftSkills.map((sk) => {
                 const owner = party.find((h) => h.id === sk.heroId);
+                const skText = getSkillText(sk, locale);
                 return (
                   <motion.button
                     key={sk.id}
@@ -852,12 +919,12 @@ export default function RoguelikeExpeditionManager() {
                     <div className="space-y-2">
                       <div className="flex justify-between items-center text-xs">
                         <span className="px-2 py-0.5 rounded bg-sky-950 text-sky-300 border border-sky-700/50">
-                          {owner?.name}
+                          {owner ? getHeroText({ ...owner, roleDesc: '', unlockCost: 0, baseHp: owner.maxHp, baseAtk: owner.atk, preferredPos: owner.position }, locale).name : ''}
                         </span>
                         <span className="text-orange-300 font-bold">{sk.faithCost} Faith</span>
                       </div>
-                      <h3 className="text-lg font-bold text-sky-200">{sk.name}</h3>
-                      <p className="text-xs text-stone-300 leading-relaxed">{sk.description}</p>
+                      <h3 className="text-lg font-bold text-sky-200">{skText.name}</h3>
+                      <p className="text-xs text-stone-300 leading-relaxed">{skText.description}</p>
                     </div>
                     <div className="text-xs text-sky-400 font-bold text-right">{t.skillPickBtn}</div>
                   </motion.button>
@@ -868,12 +935,12 @@ export default function RoguelikeExpeditionManager() {
         )}
 
         {phase === 'ALTAR' && (
-          <div className="max-w-2xl mx-auto bg-stone-950/90 border border-amber-800/50 p-8 rounded-2xl text-center space-y-6 shadow-2xl">
+          <div className="max-w-3xl mx-auto bg-stone-950/90 border border-amber-800/50 p-8 rounded-2xl text-center space-y-6 shadow-2xl">
             <Flame className="w-10 h-10 text-sky-400 mx-auto animate-pulse" />
             <h2 className="text-2xl font-bold text-stone-100">{t.altarTitle}</h2>
 
             {!altarUpgradeMode ? (
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 <button
                   onClick={() => handleAltarAction('HEAL')}
                   className="p-4 rounded-xl border border-red-800/60 bg-red-950/20 hover:bg-red-900/30 text-left space-y-1 cursor-pointer"
@@ -899,6 +966,24 @@ export default function RoguelikeExpeditionManager() {
                   </div>
                   <div className="text-xs text-stone-400">Upgrade Any Skill</div>
                 </button>
+                <button
+                  disabled={supplies.length >= MAX_SUPPLIES}
+                  onClick={() => handleAltarAction('SUPPLY')}
+                  className="p-4 rounded-xl border border-emerald-700/60 bg-emerald-950/20 hover:bg-emerald-900/30 disabled:opacity-40 text-left space-y-1 cursor-pointer disabled:cursor-not-allowed"
+                >
+                  <div className="font-bold text-emerald-300 text-sm flex items-center gap-1">
+                    <FlaskConical className="w-4 h-4" /> {locale === 'zh' ? '战备补给' : 'Provisioning'}
+                  </div>
+                  <div className="text-xs text-stone-400">
+                    {supplies.length >= MAX_SUPPLIES
+                      ? locale === 'zh'
+                        ? '物资已满 (3/3)'
+                        : 'Supplies Full (3/3)'
+                      : locale === 'zh'
+                      ? '补充至多 2 份圣殿物资'
+                      : '+2 Supplies (Max 3)'}
+                  </div>
+                </button>
               </div>
             ) : (
               <div className="space-y-4 text-left">
@@ -912,19 +997,22 @@ export default function RoguelikeExpeditionManager() {
                   {party.flatMap((hero) =>
                     hero.skills
                       .filter((s) => s.level === 0)
-                      .map((sk) => (
-                        <button
-                          key={sk.id}
-                          onClick={() => handleUpgradeHeroSkill(hero.id, sk.id)}
-                          className="p-3 rounded-xl border border-stone-700 bg-stone-900/90 hover:border-amber-400 text-left space-y-1 cursor-pointer"
-                        >
-                          <div className="flex justify-between text-xs">
-                            <span className="text-amber-400 font-bold">{hero.name} · {sk.name}</span>
-                            <span className="text-emerald-400">→ +1</span>
-                          </div>
-                          <p className="text-[11px] text-stone-400 line-clamp-2">{sk.description}</p>
-                        </button>
-                      ))
+                      .map((sk) => {
+                        const skText = getSkillText(sk, locale);
+                        return (
+                          <button
+                            key={sk.id}
+                            onClick={() => handleUpgradeHeroSkill(hero.id, sk.id)}
+                            className="p-3 rounded-xl border border-stone-700 bg-stone-900/90 hover:border-amber-400 text-left space-y-1 cursor-pointer"
+                          >
+                            <div className="flex justify-between text-xs">
+                              <span className="text-amber-400 font-bold">{hero.name} · {skText.name}</span>
+                              <span className="text-emerald-400">→ +1</span>
+                            </div>
+                            <p className="text-[11px] text-stone-400 line-clamp-2">{skText.description}</p>
+                          </button>
+                        );
+                      })
                   )}
                 </div>
               </div>
@@ -935,12 +1023,12 @@ export default function RoguelikeExpeditionManager() {
         {phase === 'DECREE' && (
           <div className="max-w-xl mx-auto bg-stone-950/90 border border-amber-800/50 p-8 rounded-2xl space-y-6 shadow-2xl">
             <div className="flex items-center gap-2 text-amber-400 text-xs font-bold uppercase tracking-widest">
-              <ScrollText className="w-4 h-4" /> 旷野律法颁布
+              <ScrollText className="w-4 h-4" /> {locale === 'zh' ? '旷野律法颁布' : 'Wilderness Law Decree'}
             </div>
-            <h2 className="text-2xl font-bold text-stone-100">{activeDecree.title}</h2>
-            <p className="text-sm text-stone-300 leading-relaxed">{activeDecree.description}</p>
+            <h2 className="text-2xl font-bold text-stone-100">{decreeText.title}</h2>
+            <p className="text-sm text-stone-300 leading-relaxed">{decreeText.description}</p>
             <div className="space-y-3">
-              {activeDecree.options.map((opt, i) => (
+              {decreeText.options.map((opt, i) => (
                 <button
                   key={i}
                   onClick={() => handleDecreeAction(opt)}

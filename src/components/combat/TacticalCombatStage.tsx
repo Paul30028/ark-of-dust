@@ -1,12 +1,14 @@
 'use client';
 
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { CombatEngine, CombatSnapshot, ArkMiracleType } from '@/game/combat/CombatEngine';
 import { Combatant, Skill, RelicDefinition } from '@/game/combat/types';
+import { SupplyDefinition } from '@/game/combat/supplies';
 import { UnitArtwork } from './UnitArtwork';
 import { combatAudio } from '@/game/audio/CombatAudio';
 import { useGlobalLocale } from '@/game/i18n/LocaleContext';
+import { getCombatantDisplay, getRelicText, getSkillText } from '@/game/i18n/gameCatalogEn';
 import {
   Shield,
   Flame,
@@ -21,6 +23,7 @@ import {
   Zap,
   Cloud,
   Wand2,
+  FlaskConical,
 } from 'lucide-react';
 
 interface FloatingText {
@@ -39,19 +42,23 @@ interface VisualEffect {
 
 interface TacticalCombatStageProps {
   encounterTitle: string;
+  chapter?: 1 | 2 | 3;
   initialParty: Combatant[];
   initialEnemies: Combatant[];
   equippedRelics: RelicDefinition[];
+  initialSupplies?: SupplyDefinition[];
   ascensionLevel?: number;
-  onVictory: (survivingParty: Combatant[]) => void;
+  onVictory: (survivingParty: Combatant[], survivingSupplies?: SupplyDefinition[]) => void;
   onDefeatRestart: () => void;
 }
 
 export default function TacticalCombatStage({
   encounterTitle,
+  chapter = 1,
   initialParty,
   initialEnemies,
   equippedRelics,
+  initialSupplies = [],
   ascensionLevel = 0,
   onVictory,
   onDefeatRestart,
@@ -59,7 +66,13 @@ export default function TacticalCombatStage({
   const { t, locale } = useGlobalLocale();
   const engineRef = useRef<CombatEngine | null>(null);
   if (!engineRef.current) {
-    engineRef.current = new CombatEngine(initialParty, initialEnemies, equippedRelics, ascensionLevel);
+    engineRef.current = new CombatEngine(
+      initialParty,
+      initialEnemies,
+      equippedRelics,
+      ascensionLevel,
+      initialSupplies
+    );
   }
 
   const [snap, setSnap] = useState<CombatSnapshot>(engineRef.current.state);
@@ -162,6 +175,15 @@ export default function TacticalCombatStage({
     setSnap({ ...next });
   };
 
+  const handleUseSupply = (idx: number, supply: SupplyDefinition) => {
+    if (!engineRef.current || snap.result !== 'ONGOING') return;
+    setPendingAllySkill(null);
+    combatAudio.playShieldBlessing();
+    triggerJuice('SHIELD_WAVE', 'LEFT', `✨ ${locale === 'zh' ? supply.name : supply.nameEn}`, 'text-emerald-300');
+    const next = engineRef.current.useSupply(idx);
+    setSnap({ ...next });
+  };
+
   const handleEndTurn = () => {
     if (!engineRef.current) return;
     setPendingAllySkill(null);
@@ -186,19 +208,98 @@ export default function TacticalCombatStage({
   const sortedPartyForRender = [...snap.party].sort((a, b) => b.position - a.position);
   const sortedEnemiesForRender = [...snap.enemies].sort((a, b) => a.position - b.position);
 
+  const keyActionRef = useRef<(e: KeyboardEvent) => void>(() => {});
+  useEffect(() => {
+    keyActionRef.current = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+
+      if (e.key === 'Escape') {
+        if (pendingAllySkill) setPendingAllySkill(null);
+        else if (showLogDrawer) setShowLogDrawer(false);
+        return;
+      }
+      if (e.key === 'l' || e.key === 'L') {
+        setShowLogDrawer((prev) => !prev);
+        return;
+      }
+      if (snap.result !== 'ONGOING') return;
+
+      if (e.key === ' ') {
+        e.preventDefault();
+        handleEndTurn();
+        return;
+      }
+      if (e.key === 'r' || e.key === 'R') {
+        if ((snap.canReposition || snap.freeRepositionAvailable) && activeHero.position > 1) {
+          handleReposition();
+        }
+        return;
+      }
+      if (e.key === 'Tab') {
+        e.preventDefault();
+        setPendingAllySkill(null);
+        const alive = [...snap.party].sort((a, b) => a.position - b.position).filter((p) => p.hp > 0);
+        if (alive.length > 0) {
+          const curIdx = alive.findIndex((p) => p.id === selectedHeroId);
+          const next = alive[(curIdx + 1) % alive.length];
+          setSelectedHeroId(next.id);
+        }
+        return;
+      }
+      if (e.key === '1' || e.key === '2' || e.key === '3') {
+        const sk = activeHero.skills[Number(e.key) - 1];
+        if (!sk) return;
+        const hasActed = snap.actedHeroIds.includes(activeHero.id);
+        const isPosValid = sk.validPositions.includes(activeHero.position);
+        const isTargetValid =
+          sk.targetType !== 'ENEMY_SINGLE' ||
+          !sk.targetPositions ||
+          (activeTarget && sk.targetPositions.includes(activeTarget.position));
+        if (!hasActed && snap.faith >= sk.faithCost && activeHero.hp > 0 && isPosValid && isTargetValid) {
+          handleUseSkill(sk);
+        }
+      }
+    };
+  });
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => keyActionRef.current(e);
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  const chapterBackdrop =
+    chapter === 2
+      ? 'radial-gradient(circle at 50% 35%, rgba(14, 116, 144, 0.22) 0%, rgba(20, 24, 30, 0.88) 55%, #08090c 100%)'
+      : chapter === 3
+      ? 'radial-gradient(circle at 50% 35%, rgba(153, 27, 27, 0.24) 0%, rgba(28, 20, 18, 0.88) 55%, #090606 100%)'
+      : 'radial-gradient(circle at 50% 35%, rgba(180, 83, 9, 0.22) 0%, rgba(28, 25, 23, 0.85) 55%, #090706 100%)';
+
   return (
     <motion.div
       animate={shake ? { x: [-8, 8, -5, 5, 0], y: [3, -3, 2, -2, 0] } : {}}
       transition={{ duration: 0.3 }}
       className="relative w-screen h-screen overflow-hidden bg-[#0c0907] text-stone-200 font-serif select-none flex flex-col justify-between"
     >
-      <div
-        className="absolute inset-0 pointer-events-none"
-        style={{
-          background:
-            'radial-gradient(circle at 50% 35%, rgba(180, 83, 9, 0.22) 0%, rgba(28, 25, 23, 0.85) 55%, #090706 100%)',
-        }}
-      />
+      <div className="absolute inset-0 pointer-events-none" style={{ background: chapterBackdrop }} />
+      {/* 章节地标剪影轮廓 */}
+      <svg
+        viewBox="0 0 1200 220"
+        preserveAspectRatio="none"
+        className="absolute bottom-44 inset-x-0 w-full h-36 opacity-15 pointer-events-none"
+      >
+        {chapter === 1 && (
+          <path d="M0,220 L0,140 L180,100 L340,150 L540,95 L720,155 L920,110 L1100,145 L1200,120 L1200,220 Z" fill="#f59e0b" />
+        )}
+        {chapter === 2 && (
+          <path d="M0,220 L120,150 L290,70 L460,155 L610,35 L780,150 L960,85 L1120,160 L1200,130 L1200,220 Z" fill="#38bdf8" />
+        )}
+        {chapter === 3 && (
+          <path d="M0,220 L0,120 L90,120 L90,95 L130,95 L130,120 L260,120 L260,80 L330,80 L330,120 L860,120 L860,70 L950,70 L950,120 L1080,120 L1080,95 L1140,95 L1140,120 L1200,120 L1200,220 Z" fill="#ef4444" />
+        )}
+      </svg>
       <div className="absolute bottom-0 inset-x-0 h-56 bg-gradient-to-t from-black via-stone-950/95 to-transparent pointer-events-none" />
 
       {/* 顶部 HUD + 约柜主动神迹释放栏 */}
@@ -251,20 +352,36 @@ export default function TacticalCombatStage({
           </button>
         </div>
 
-        {/* 约柜圣物槽 + 战报开关 */}
-        <div className="flex items-center gap-2">
-          {snap.equippedRelics.map((relic) => (
-            <div
-              key={relic.id}
-              className="group relative w-9 h-9 rounded-full bg-gradient-to-b from-amber-900/60 to-stone-950 border border-amber-600/70 flex items-center justify-center cursor-help hover:scale-110 transition"
+        {/* 约柜圣物槽 + 战备物资 + 战报开关 */}
+        <div className="flex items-center gap-2 flex-wrap">
+          {snap.equippedSupplies.map((sup, idx) => (
+            <button
+              key={`${sup.id}-${idx}`}
+              disabled={snap.result !== 'ONGOING'}
+              onClick={() => handleUseSupply(idx, sup)}
+              title={`${locale === 'zh' ? sup.name : sup.nameEn}：${locale === 'zh' ? sup.description : sup.descriptionEn}`}
+              className="px-2.5 py-1.5 rounded-full bg-emerald-950/80 hover:bg-emerald-900/90 disabled:opacity-40 border border-emerald-500/60 text-emerald-200 text-xs font-bold flex items-center gap-1 transition cursor-pointer"
             >
-              <Sparkles className="w-4 h-4 text-amber-300" />
-              <div className="hidden group-hover:block absolute top-full right-0 mt-3 w-72 p-3.5 rounded-xl bg-stone-950/95 border border-amber-500/70 text-xs text-stone-200 leading-relaxed shadow-2xl z-50">
-                <div className="font-bold text-amber-400 text-sm mb-1">{relic.name}</div>
-                {relic.description}
-              </div>
-            </div>
+              <FlaskConical className="w-3.5 h-3.5 text-emerald-300" />
+              <span>{locale === 'zh' ? sup.name : sup.nameEn}</span>
+            </button>
           ))}
+
+          {snap.equippedRelics.map((relic) => {
+            const rText = getRelicText(relic, locale);
+            return (
+              <div
+                key={relic.id}
+                className="group relative w-9 h-9 rounded-full bg-gradient-to-b from-amber-900/60 to-stone-950 border border-amber-600/70 flex items-center justify-center cursor-help hover:scale-110 transition"
+              >
+                <Sparkles className="w-4 h-4 text-amber-300" />
+                <div className="hidden group-hover:block absolute top-full right-0 mt-3 w-72 p-3.5 rounded-xl bg-stone-950/95 border border-amber-500/70 text-xs text-stone-200 leading-relaxed shadow-2xl z-50">
+                  <div className="font-bold text-amber-400 text-sm mb-1">{rText.name}</div>
+                  {rText.description}
+                </div>
+              </div>
+            );
+          })}
 
           <button
             onClick={() => setShowLogDrawer(!showLogDrawer)}
@@ -399,7 +516,7 @@ export default function TacticalCombatStage({
               <button
                 onClick={() => {
                   combatAudio.playHolyFire();
-                  onVictory(snap.party);
+                  onVictory(snap.party, snap.equippedSupplies);
                 }}
                 className="inline-flex items-center gap-2 px-7 py-3 bg-amber-500 hover:bg-amber-400 text-stone-950 font-bold text-sm rounded-full shadow-lg transition cursor-pointer"
               >
@@ -421,8 +538,12 @@ export default function TacticalCombatStage({
                 <span className="px-2 py-0.5 rounded bg-amber-950 border border-amber-700/60 text-amber-300 text-xs font-bold">
                   {activeHero.position}{t.slotBadge}
                 </span>
-                <span className="text-amber-400 font-bold text-base">{activeHero.name}</span>
-                <span className="text-xs text-stone-400">{activeHero.title}</span>
+                <span className="text-amber-400 font-bold text-base">
+                  {getCombatantDisplay(activeHero, locale).name}
+                </span>
+                <span className="text-xs text-stone-400">
+                  {getCombatantDisplay(activeHero, locale).title}
+                </span>
                 {activeHero.afflictionName && (
                   <span
                     className={`px-2 py-0.5 text-xs rounded-full ${
@@ -462,7 +583,7 @@ export default function TacticalCombatStage({
                     allHeroesActed ? 'ring-2 ring-amber-300 animate-pulse' : ''
                   }`}
                 >
-                  {t.endTurn} <ChevronRight className="w-4 h-4" />
+                  {t.endTurn} <span className="text-[10px] opacity-75">[Space]</span> <ChevronRight className="w-4 h-4" />
                 </button>
               </div>
             </div>
@@ -502,6 +623,7 @@ export default function TacticalCombatStage({
                 else if (!isTargetValid) disabledReason = locale === 'zh' ? `目标需在敌方 ${sk.targetPositions?.join('/')} 号位` : `Target Pos ${sk.targetPositions?.join('/')}`;
                 else if (snap.faith < sk.faithCost) disabledReason = locale === 'zh' ? '信力不足' : 'Low Faith';
 
+                const skText = getSkillText(sk, locale);
                 return (
                   <motion.button
                     key={sk.id}
@@ -527,14 +649,15 @@ export default function TacticalCombatStage({
                   >
                     <div>
                       <div className="flex items-center justify-between border-b border-amber-900/40 pb-1.5">
-                        <span className={`font-bold text-sm ${sk.level > 0 ? 'text-amber-300' : 'text-amber-100'}`}>
-                          {sk.name}
+                        <span className={`font-bold text-sm truncate pr-1 ${sk.level > 0 ? 'text-amber-300' : 'text-amber-100'}`}>
+                          <span className="text-[10px] text-stone-400 mr-1">[{index + 1}]</span>
+                          {skText.name}
                         </span>
-                        <span className="w-6 h-6 rounded-full bg-orange-950 border border-orange-500/60 text-orange-300 text-xs font-bold flex items-center justify-center">
+                        <span className="w-6 h-6 shrink-0 rounded-full bg-orange-950 border border-orange-500/60 text-orange-300 text-xs font-bold flex items-center justify-center">
                           {sk.faithCost}
                         </span>
                       </div>
-                      <p className="text-xs text-stone-300 mt-2 leading-relaxed">{sk.description}</p>
+                      <p className="text-xs text-stone-300 mt-2 leading-relaxed">{skText.description}</p>
                     </div>
 
                     <div className="text-[10px] uppercase tracking-wider text-right">
@@ -690,7 +813,7 @@ function StageUnitSprite({
 
       <div className="mt-2 w-24 text-center space-y-1">
         <div className={`text-xs font-bold truncate ${isSelected ? 'text-amber-300' : 'text-stone-300'}`}>
-          {unit.name}
+          {getCombatantDisplay(unit, locale).name}
         </div>
         <div className="w-full h-1.5 bg-stone-900 rounded-full overflow-hidden border border-stone-800">
           <div

@@ -1,4 +1,5 @@
 import { Combatant, Skill, RelicDefinition, CombatLogEntry, StatusEffect, StatusType } from './types';
+import { SupplyDefinition } from './supplies';
 
 export type ArkMiracleType = 'CLOUD_SHIELD' | 'SINAI_THUNDER' | 'MOSES_STAFF';
 
@@ -13,6 +14,7 @@ export interface CombatSnapshot {
   party: Combatant[];
   enemies: Combatant[];
   equippedRelics: RelicDefinition[];
+  equippedSupplies: SupplyDefinition[];
   logs: CombatLogEntry[];
   result: 'ONGOING' | 'VICTORY' | 'DEFEAT';
 }
@@ -20,7 +22,13 @@ export interface CombatSnapshot {
 export class CombatEngine {
   public state: CombatSnapshot;
 
-  constructor(party: Combatant[], enemies: Combatant[], relics: RelicDefinition[], ascensionLevel: number = 0) {
+  constructor(
+    party: Combatant[],
+    enemies: Combatant[],
+    relics: RelicDefinition[],
+    ascensionLevel: number = 0,
+    supplies: SupplyDefinition[] = []
+  ) {
     const hasBuddingRod = relics.some((r) => r.id === 'RELIC_BUDDING_ROD');
     const hasJordanStones = relics.some((r) => r.id === 'RELIC_JORDAN_STONES');
     const normParty = JSON.parse(JSON.stringify(party)) as Combatant[];
@@ -42,6 +50,7 @@ export class CombatEngine {
       party: normParty,
       enemies: normEnemies,
       equippedRelics: relics,
+      equippedSupplies: [...supplies],
       logs: [
         {
           id: 'INIT',
@@ -168,6 +177,36 @@ export class CombatEngine {
     }
 
     this.checkBattleEnd();
+    return { ...this.state };
+  }
+
+  public useSupply(supplyIndex: number): CombatSnapshot {
+    if (this.state.result !== 'ONGOING') return this.state;
+    const supply = this.state.equippedSupplies[supplyIndex];
+    if (!supply) return this.state;
+
+    const nextSupplies = [...this.state.equippedSupplies];
+    nextSupplies.splice(supplyIndex, 1);
+    this.state.equippedSupplies = nextSupplies;
+
+    if (supply.faithGain) {
+      this.state.faith = Math.min(this.state.maxFaith, this.state.faith + supply.faithGain);
+    }
+
+    this.state.party.forEach((p) => {
+      if (p.hp <= 0) return;
+      if (supply.healAmount) p.hp = Math.min(p.maxHp, p.hp + supply.healAmount);
+      if (supply.shieldAmount) this.grantShield(p, supply.shieldAmount);
+      if (supply.stressDelta) this.applyStress(p, supply.stressDelta);
+      if (supply.blessingStacks) {
+        this.addStatus(p, { type: 'BLESSING', stacks: supply.blessingStacks, duration: 3 });
+      }
+      if (supply.cleanseDots) {
+        p.statuses = p.statuses.filter((s) => s.type !== 'POISON' && s.type !== 'BURN');
+      }
+    });
+
+    this.addLog(`【战备供给：${supply.name}】${supply.description}`, 'MIRACLE');
     return { ...this.state };
   }
 

@@ -37,12 +37,13 @@ export const ALL_HERO_SKILLS: Skill[] = [
     name: '破城震击',
     level: 0,
     isStarter: false,
-    description: '【1号位→打敌1】造成 160% 伤害，并将目标向后【击退 2 格】打乱敌阵！',
+    description: '【1号位→打敌1】造成 160% 伤害，击退 2 格并使目标【眩晕 1 回合】！',
     faithCost: 8,
     validPositions: [1],
     targetPositions: [1],
     targetType: 'ENEMY_SINGLE',
     damageMultiplier: 1.6,
+    applyStatus: { type: 'STUN', stacks: 1, duration: 1 },
     displacement: +2,
   },
   {
@@ -426,7 +427,9 @@ export function upgradeSkill(skill: Skill): Skill {
   const newStressDelta =
     skill.stressDelta !== undefined && skill.stressDelta < 0 ? skill.stressDelta - 6 : skill.stressDelta;
   const shouldUpgradeStatus =
-    skill.applyStatus && !(skill.targetType === 'SELF' && skill.applyStatus.type === 'POISON');
+    skill.applyStatus &&
+    skill.applyStatus.type !== 'STUN' &&
+    !(skill.targetType === 'SELF' && skill.applyStatus.type === 'POISON');
   const newApplyStatus = shouldUpgradeStatus
     ? { ...skill.applyStatus!, stacks: skill.applyStatus!.stacks + 1 }
     : skill.applyStatus;
