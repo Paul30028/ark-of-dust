@@ -37,6 +37,11 @@ export const DICTIONARY = {
     used: '已用',
     arkFaith: '约柜信力',
     battleLog: '战报卷轴',
+    victoryChronicleBtn: '历代远征碑文',
+    victoryChronicleTitle: '历代得胜碑文 · 应许之地编年史',
+    victoryChronicleSubtitle: '圣殿石碑镌刻了历次征服埃及十灾试炼与迦南诸城的英雄阵容',
+    victoryChronicleEmpty: '石碑尚待铭刻 —— 完成三章史诗远征后，将在此永久记录通关日期、十灾试炼等级、英雄阵容与圣物数量。',
+    allySelectPrompt: '请点击我方战阵中的一名英雄以施放',
   },
   en: {
     gameTitle: 'DUST OF PROMISE: ARK & STARS',
@@ -70,6 +75,11 @@ export const DICTIONARY = {
     used: 'Spent',
     arkFaith: 'Ark Faith',
     battleLog: 'Chronicle',
+    victoryChronicleBtn: 'Victory Chronicle',
+    victoryChronicleTitle: 'Hall of Victories · Promised Land Chronicle',
+    victoryChronicleSubtitle: 'Stone tablets commemorating every completed 3-chapter campaign across the Ten Plagues',
+    victoryChronicleEmpty: 'No tablets inscribed yet — complete a 3-chapter campaign to record your date, Ascension, party, and relic count.',
+    allySelectPrompt: 'Click an ally in your formation to cast',
   },
 };
 

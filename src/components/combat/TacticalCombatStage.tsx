@@ -68,6 +68,7 @@ export default function TacticalCombatStage({
 
   const [selectedHeroId, setSelectedHeroId] = useState<string>(firstAliveHero);
   const [selectedEnemyId, setSelectedEnemyId] = useState<string>(firstAliveEnemy);
+  const [pendingAllySkill, setPendingAllySkill] = useState<Skill | null>(null);
   const [hoveredCardId, setHoveredCardId] = useState<string | null>(null);
   const [showLogDrawer, setShowLogDrawer] = useState<boolean>(false);
 
@@ -99,21 +100,29 @@ export default function TacticalCombatStage({
     }, 1100);
   };
 
-  const handleUseSkill = (skill: Skill) => {
+  const handleUseSkill = (skill: Skill, explicitAllyId?: string) => {
     if (!engineRef.current) return;
 
-    if (skill.applyStatus?.type === 'BURN' || skill.id === 'SK_BLINDING_GLORY') {
+    if (skill.targetType === 'ALLY_SINGLE' && !explicitAllyId) {
+      setPendingAllySkill((prev) => (prev?.id === skill.id ? null : skill));
+      return;
+    }
+
+    setPendingAllySkill(null);
+
+    if (skill.applyStatus?.type === 'BURN' || skill.detonateBurnPerStack || skill.id === 'SK_BLINDING_GLORY') {
       combatAudio.playHolyFire();
       triggerJuice('FIRE_PILLAR', 'RIGHT', `🔥 ${skill.name}!`, 'text-amber-300');
-    } else if (skill.targetType === 'ALLY_ALL' || skill.targetType === 'SELF') {
+    } else if (skill.targetType === 'ALLY_ALL' || skill.targetType === 'ALLY_SINGLE' || skill.targetType === 'SELF') {
       combatAudio.playShieldBlessing();
-      triggerJuice('SHIELD_WAVE', 'LEFT', `✨ 圣约庇佑`, 'text-sky-300');
+      triggerJuice('SHIELD_WAVE', 'LEFT', `✨ ${skill.name}`, 'text-sky-300');
     } else {
       combatAudio.playSlash();
       triggerJuice('HOLY_SLASH', 'RIGHT', skill.displacement ? `⚡ 强制位移!` : `⚔️ 斩击!`, 'text-red-400');
     }
 
-    const next = engineRef.current.executePlayerSkill(selectedHeroId, skill, selectedEnemyId);
+    const targetId = skill.targetType === 'ALLY_SINGLE' ? explicitAllyId : selectedEnemyId;
+    const next = engineRef.current.executePlayerSkill(selectedHeroId, skill, targetId);
     setSnap({ ...next });
 
     const currentTarget = next.enemies.find((e) => e.id === selectedEnemyId);
@@ -125,6 +134,7 @@ export default function TacticalCombatStage({
 
   const handleInvokeMiracle = (type: ArkMiracleType) => {
     if (!engineRef.current) return;
+    setPendingAllySkill(null);
     combatAudio.playHolyFire();
     if (type === 'CLOUD_SHIELD') {
       triggerJuice('SHIELD_WAVE', 'LEFT', '☁️ 云柱蔽日！', 'text-sky-300');
@@ -139,6 +149,7 @@ export default function TacticalCombatStage({
 
   const handleReposition = () => {
     if (!engineRef.current) return;
+    setPendingAllySkill(null);
     combatAudio.playShieldBlessing();
     const next = engineRef.current.swapHeroForward(selectedHeroId);
     setSnap({ ...next });
@@ -146,6 +157,7 @@ export default function TacticalCombatStage({
 
   const handleEndTurn = () => {
     if (!engineRef.current) return;
+    setPendingAllySkill(null);
     combatAudio.playEnemyImpact();
     triggerJuice('HOLY_SLASH', 'LEFT', '敌军反扑！', 'text-purple-400');
     const next = engineRef.current.endPlayerTurn();
@@ -284,7 +296,7 @@ export default function TacticalCombatStage({
       </AnimatePresence>
 
       {/* 中央横版战阵舞台 */}
-      <main className="relative z-10 flex-1 max-w-6xl w-full mx-auto px-6 flex items-center justify-between">
+      <main className="relative z-10 flex-1 max-w-5xl w-full mx-auto px-8 flex items-center justify-between">
         <AnimatePresence>
           {vfx && (
             <motion.div
@@ -322,22 +334,30 @@ export default function TacticalCombatStage({
           ))}
         </AnimatePresence>
 
-        <div className="flex items-end gap-4">
+        <div className="flex items-end gap-2 md:gap-4">
           {sortedPartyForRender.map((hero) => (
             <StageUnitSprite
               key={hero.id}
               unit={hero}
               isSelected={hero.id === selectedHeroId}
-              onClick={() => hero.hp > 0 && setSelectedHeroId(hero.id)}
+              isAllyTargetable={Boolean(pendingAllySkill) && hero.hp > 0}
+              onClick={() => {
+                if (hero.hp <= 0) return;
+                if (pendingAllySkill) {
+                  handleUseSkill(pendingAllySkill, hero.id);
+                } else {
+                  setSelectedHeroId(hero.id);
+                }
+              }}
             />
           ))}
         </div>
 
-        <div className="hidden md:flex flex-col items-center opacity-40">
+        <div className="hidden md:flex flex-col items-center opacity-40 shrink-0 px-1">
           <Swords className="w-7 h-7 text-amber-600" />
         </div>
 
-        <div className="flex items-end gap-5">
+        <div className="flex items-end gap-2 md:gap-4">
           {sortedEnemiesForRender.map((enemy) => (
             <StageUnitSprite
               key={enemy.id}
@@ -350,7 +370,7 @@ export default function TacticalCombatStage({
       </main>
 
       {/* 底部卡牌手牌区 */}
-      <footer className="relative z-20 pb-5 pt-2 px-6 flex flex-col items-center">
+      <footer className="relative z-20 pb-14 pt-2 px-6 flex flex-col items-center">
         {snap.result !== 'ONGOING' ? (
           <motion.div
             initial={{ scale: 0.9, opacity: 0 }}
@@ -420,6 +440,21 @@ export default function TacticalCombatStage({
               </div>
             </div>
 
+            {pendingAllySkill && (
+              <div className="mb-6 px-4 py-1.5 rounded-full bg-sky-950/90 border border-sky-400/80 text-sky-200 text-xs font-bold shadow-lg flex items-center gap-2">
+                <span className="animate-pulse">
+                  ✨ {t.allySelectPrompt}【{pendingAllySkill.name}】
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setPendingAllySkill(null)}
+                  className="px-2 py-0.5 rounded-full bg-sky-900/80 hover:bg-sky-800 text-[10px] text-sky-100 border border-sky-500/50 cursor-pointer"
+                >
+                  {locale === 'zh' ? '取消' : 'Cancel'}
+                </button>
+              </div>
+            )}
+
             <div className="flex items-center justify-center gap-4">
               {activeHero.skills.map((sk, index) => {
                 const isPosValid = sk.validPositions.includes(activeHero.position);
@@ -430,6 +465,7 @@ export default function TacticalCombatStage({
                 const canAfford = snap.faith >= sk.faithCost && activeHero.hp > 0 && isPosValid && isTargetValid;
 
                 const isHovered = hoveredCardId === sk.id;
+                const isPendingAllyTarget = pendingAllySkill?.id === sk.id;
                 const baseRotate = (index - (activeHero.skills.length - 1) / 2) * 3;
 
                 let disabledReason = '';
@@ -445,14 +481,16 @@ export default function TacticalCombatStage({
                     onMouseLeave={() => setHoveredCardId(null)}
                     onClick={() => handleUseSkill(sk)}
                     animate={{
-                      y: isHovered && canAfford ? -18 : 0,
-                      rotate: isHovered && canAfford ? 0 : baseRotate,
-                      scale: isHovered && canAfford ? 1.05 : 1,
+                      y: (isHovered || isPendingAllyTarget) && canAfford ? -18 : 0,
+                      rotate: (isHovered || isPendingAllyTarget) && canAfford ? 0 : baseRotate,
+                      scale: (isHovered || isPendingAllyTarget) && canAfford ? 1.05 : 1,
                     }}
                     transition={{ type: 'spring', stiffness: 320, damping: 22 }}
                     className={`w-64 h-40 rounded-xl p-4 text-left flex flex-col justify-between border-2 transition-colors shadow-2xl ${
                       canAfford
-                        ? sk.level > 0
+                        ? isPendingAllyTarget
+                          ? 'bg-gradient-to-b from-[#162936] to-[#0b151d] border-sky-400 cursor-pointer'
+                          : sk.level > 0
                           ? 'bg-gradient-to-b from-[#2f2314] to-[#17110a] border-amber-400 cursor-pointer'
                           : 'bg-gradient-to-b from-[#261e17] to-[#14100c] border-amber-700/70 hover:border-amber-400 cursor-pointer'
                         : 'bg-stone-950/75 border-stone-800 opacity-45 cursor-not-allowed'
@@ -473,6 +511,10 @@ export default function TacticalCombatStage({
                     <div className="text-[10px] uppercase tracking-wider text-right">
                       {disabledReason ? (
                         <span className="text-red-400 font-bold">[{disabledReason}]</span>
+                      ) : isPendingAllyTarget ? (
+                        <span className="text-sky-300 font-bold">点击队友释放 / 再次点击取消</span>
+                      ) : sk.targetType === 'ALLY_SINGLE' ? (
+                        <span className="text-sky-400/90">点击选择队友</span>
                       ) : (
                         <span className="text-amber-500/80">点击释放</span>
                       )}
@@ -491,16 +533,19 @@ export default function TacticalCombatStage({
 function StageUnitSprite({
   unit,
   isSelected,
+  isAllyTargetable = false,
   onClick,
 }: {
   unit: Combatant;
   isSelected: boolean;
+  isAllyTargetable?: boolean;
   onClick: () => void;
 }) {
   const isDead = unit.hp <= 0;
-  const shield = unit.statuses.find((s) => s.type === 'SHIELD')?.stacks || 0;
-  const burn = unit.statuses.find((s) => s.type === 'BURN')?.stacks || 0;
-  const poison = unit.statuses.find((s) => s.type === 'POISON')?.stacks || 0;
+  const shield = unit.statuses.filter((s) => s.type === 'SHIELD').reduce((sum, s) => sum + s.stacks, 0);
+  const burn = unit.statuses.filter((s) => s.type === 'BURN').reduce((sum, s) => sum + s.stacks, 0);
+  const poison = unit.statuses.filter((s) => s.type === 'POISON').reduce((sum, s) => sum + s.stacks, 0);
+  const blessing = unit.statuses.filter((s) => s.type === 'BLESSING').reduce((sum, s) => sum + s.stacks, 0);
 
   return (
     <motion.div
@@ -545,6 +590,14 @@ function StageUnitSprite({
             <Shield className="w-2.5 h-2.5" /> {shield}
           </span>
         )}
+        {blessing > 0 && (
+          <span
+            title={`祝福 x${blessing}：技能伤害/治疗/护盾 +${blessing * 15}%`}
+            className="px-1.5 py-0.2 text-[10px] rounded-full bg-amber-950 border border-amber-400 text-amber-200 flex items-center gap-0.5"
+          >
+            ✨{blessing}
+          </span>
+        )}
         {burn > 0 && (
           <span className="px-1.5 py-0.2 text-[10px] rounded-full bg-orange-950 border border-orange-500 text-orange-300">
             🔥{burn}
@@ -561,7 +614,9 @@ function StageUnitSprite({
         <UnitArtwork id={unit.id} isPlayer={unit.isPlayer} />
         <div
           className={`mx-auto -mt-3 w-20 h-4 rounded-full blur-[1px] transition-all ${
-            isSelected
+            isAllyTargetable
+              ? 'bg-sky-400/80 shadow-[0_0_20px_#38bdf8] animate-pulse'
+              : isSelected
               ? unit.isPlayer
                 ? 'bg-amber-400/70 shadow-[0_0_18px_#fbbf24]'
                 : 'bg-red-500/80 shadow-[0_0_18px_#ef4444]'

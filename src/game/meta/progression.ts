@@ -30,24 +30,25 @@ export const PLAGUE_ASCENSIONS: { level: number; name: string; desc: string }[] 
 
 const STORAGE_KEY = 'ark-of-dust-meta-v2';
 
+export const DEFAULT_META_SAVE: MetaSaveData = {
+  starShards: 120,
+  unlockedHeroIds: ['HERO_JOSHUA', 'HERO_CALEB', 'HERO_LEVITE', 'HERO_BEZALEL'],
+  maxAscensionUnlocked: 1,
+  selectedAscension: 0,
+  totalVictories: 0,
+  victoryHistory: [],
+};
+
 export function loadMetaSave(): MetaSaveData {
-  const fallback: MetaSaveData = {
-    starShards: 120,
-    unlockedHeroIds: ['HERO_JOSHUA', 'HERO_CALEB', 'HERO_LEVITE', 'HERO_BEZALEL'],
-    maxAscensionUnlocked: 1,
-    selectedAscension: 0,
-    totalVictories: 0,
-    victoryHistory: [],
-  };
-  if (typeof window === 'undefined') return fallback;
+  if (typeof window === 'undefined') return DEFAULT_META_SAVE;
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
-      return { ...fallback, ...parsed, victoryHistory: parsed.victoryHistory || [] };
+      return { ...DEFAULT_META_SAVE, ...parsed, victoryHistory: parsed.victoryHistory || [] };
     }
   } catch {}
-  return fallback;
+  return DEFAULT_META_SAVE;
 }
 
 export function saveMetaData(data: MetaSaveData) {

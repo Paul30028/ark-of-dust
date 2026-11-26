@@ -22,6 +22,10 @@ export interface Skill {
   shieldAmount?: number;
   stressDelta?: number;
   applyStatus?: { type: StatusType; stacks: number; duration: number };
+  partyStatus?: { type: StatusType; stacks: number; duration: number };
+  faithGain?: number;         // 施放后凝聚的约柜信力
+  detonateBurnPerStack?: number; // 引爆目标【灼烧】时每层造成的神圣真伤
+  stripEnemyShield?: boolean; // 是否击碎敌方护盾
   displacement?: number;      // 目标位移：负数=拉拽向前(如 -2 表示拉近2格至1号位)，正数=击退向后
   moveSelf?: number;          // 自身位移：负数=向前冲锋至1号位，正数=向后撤退
 }

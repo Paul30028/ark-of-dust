@@ -83,6 +83,50 @@ export function UnitArtwork({ id }: { id: string; isPlayer?: boolean }) {
     );
   }
 
+  if (id === 'HERO_DEBORAH') {
+    // 士师底波拉：青金长袍、金色先知冠冕、统帅权杖与棕榈圣叶
+    return (
+      <svg viewBox="0 0 120 150" className="w-24 h-32 drop-shadow-[0_10px_12px_rgba(0,0,0,0.9)]">
+        {/* 棕树枝光环背景 */}
+        <path d="M26,56 Q16,28 38,16 Q28,36 36,54 Z" fill="#0d9488" opacity="0.65" />
+        <path d="M94,56 Q104,28 82,16 Q92,36 84,54 Z" fill="#0d9488" opacity="0.65" />
+        {/* 青金大氅与金色绶带 */}
+        <path d="M36,44 L84,44 L94,138 L26,138 Z" fill="#115e59" stroke="#fbbf24" strokeWidth="1.5" />
+        <path d="M48,44 L72,44 L64,138 L56,138 Z" fill="#0f766e" />
+        <path d="M42,48 L78,96" stroke="#fbbf24" strokeWidth="4" strokeLinecap="round" />
+        {/* 先知头纱与金冠 */}
+        <path d="M42,26 Q60,12 78,26 L82,46 L38,46 Z" fill="#134e4a" />
+        <circle cx="60" cy="29" r="12" fill="#fde68a" />
+        <path d="M46,23 Q60,15 74,23 L70,18 L60,13 L50,18 Z" fill="#fbbf24" />
+        {/* 统帅金杖与神谕卷轴 */}
+        <rect x="28" y="64" width="16" height="22" rx="2" fill="#fef3c7" stroke="#d97706" strokeWidth="1.5" />
+        <line x1="90" y1="22" x2="86" y2="132" stroke="#f59e0b" strokeWidth="3.5" />
+        <circle cx="90" cy="20" r="6" fill="#fef08a" stroke="#d97706" strokeWidth="2" />
+      </svg>
+    );
+  }
+
+  if (id === 'HERO_ELIJAH') {
+    // 先知以利亚：驼毛烈火斗篷、银白先知须发、擎天火杖
+    return (
+      <svg viewBox="0 0 120 150" className="w-24 h-32 drop-shadow-[0_10px_12px_rgba(0,0,0,0.9)]">
+        {/* 烈火外袍与暗红内衬 */}
+        <path d="M34,46 L86,46 L96,138 L22,138 Z" fill="#431407" stroke="#ea580c" strokeWidth="1.5" />
+        <path d="M44,46 L76,46 L82,138 L38,138 Z" fill="#7c2d12" />
+        <path d="M36,46 Q20,76 26,112 L42,84 Z" fill="#c2410c" opacity="0.85" />
+        {/* 银白须发与先知面容 */}
+        <circle cx="58" cy="28" r="13" fill="#fed7aa" />
+        <path d="M44,24 Q58,12 72,24 L74,38 L66,34 L58,48 L50,34 L42,38 Z" fill="#e7e5e4" />
+        {/* 烈焰先知杖 */}
+        <line x1="92" y1="34" x2="88" y2="136" stroke="#78350f" strokeWidth="4" />
+        <path d="M92,6 Q108,22 92,38 Q76,22 92,6 Z" fill="#f97316" />
+        <path d="M92,14 Q101,24 92,35 Q83,24 92,14 Z" fill="#fde047" />
+        <circle cx="104" cy="14" r="2.5" fill="#fbbf24" />
+        <circle cx="78" cy="18" r="2" fill="#fb923c" />
+      </svg>
+    );
+  }
+
   if (id.includes('GIANT') || id.includes('BOSS')) {
     return (
       <svg viewBox="0 0 150 180" className="w-32 h-40 drop-shadow-[0_14px_18px_rgba(0,0,0,0.95)]">

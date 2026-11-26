@@ -1,4 +1,4 @@
-import { Combatant, Skill, RelicDefinition, CombatLogEntry } from './types';
+import { Combatant, Skill, RelicDefinition, CombatLogEntry, StatusEffect, StatusType } from './types';
 
 export type ArkMiracleType = 'CLOUD_SHIELD' | 'SINAI_THUNDER' | 'MOSES_STAFF';
 
@@ -233,24 +233,42 @@ export class CombatEngine {
     }
   }
 
+  private getStatusStacks(unit: Combatant, type: StatusType): number {
+    return unit.statuses
+      .filter((s) => s.type === type)
+      .reduce((sum, s) => sum + s.stacks, 0);
+  }
+
+  private addStatus(unit: Combatant, status: StatusEffect) {
+    const existing = unit.statuses.find((s) => s.type === status.type);
+    if (existing && (status.type === 'BLESSING' || status.type === 'SHIELD')) {
+      existing.stacks += status.stacks;
+      existing.duration = Math.max(existing.duration, status.duration);
+    } else {
+      unit.statuses.push({ ...status });
+    }
+  }
+
   private grantShield(unit: Combatant, amount: number) {
     const existing = unit.statuses.find((s) => s.type === 'SHIELD');
     if (existing) existing.stacks += amount;
     else unit.statuses.push({ type: 'SHIELD', stacks: amount, duration: 2 });
   }
 
-  private applyDamage(target: Combatant, rawDamage: number) {
+  private applyDamage(target: Combatant, rawDamage: number, ignoreShield: boolean = false) {
     let dmg = rawDamage;
     if (target.isPlayer && target.position >= 3 && this.hasRelic('RELIC_MOSES_VEIL')) {
       dmg = Math.round(dmg * 0.75);
     }
-    const shield = target.statuses.find((s) => s.type === 'SHIELD');
-    if (shield && shield.stacks > 0) {
-      const absorbed = Math.min(shield.stacks, dmg);
-      shield.stacks -= absorbed;
-      dmg -= absorbed;
-      if (shield.stacks <= 0) {
-        target.statuses = target.statuses.filter((s) => s.type !== 'SHIELD');
+    if (!ignoreShield) {
+      const shield = target.statuses.find((s) => s.type === 'SHIELD');
+      if (shield && shield.stacks > 0) {
+        const absorbed = Math.min(shield.stacks, dmg);
+        shield.stacks -= absorbed;
+        dmg -= absorbed;
+        if (shield.stacks <= 0) {
+          target.statuses = target.statuses.filter((s) => s.type !== 'SHIELD');
+        }
       }
     }
     const wasAlive = target.hp > 0;
@@ -313,6 +331,11 @@ export class CombatEngine {
       }
     }
 
+    if (skill.targetType === 'ALLY_SINGLE') {
+      const allyTarget = this.state.party.find((p) => p.id === targetId && p.hp > 0);
+      if (!allyTarget) return this.state;
+    }
+
     this.state.faith -= skill.faithCost;
     if (skill.faithCost >= 15 && this.hasRelic('RELIC_SOLOMON_RING')) {
       this.state.faith = Math.min(this.state.maxFaith, this.state.faith + 6);
@@ -329,10 +352,12 @@ export class CombatEngine {
 
     const lowHpBonus =
       this.hasRelic('RELIC_SCARLET_CORD') && actor.hp / actor.maxHp < 0.35 ? 0.4 : 0;
+    const blessingStacks = this.getStatusStacks(actor, 'BLESSING');
+    const blessingMult = 1 + blessingStacks * 0.15;
 
     if (skill.targetType === 'ENEMY_SINGLE') {
       const target = this.state.enemies.find((e) => e.id === targetId && e.hp > 0)!;
-      let mult = (skill.damageMultiplier || 1) + lowHpBonus;
+      let mult = ((skill.damageMultiplier || 1) + lowHpBonus) * blessingMult;
       if (skill.id === 'SK_GIANT_SLAYER' && target.statuses.length > 0) {
         mult += 0.5;
       }
@@ -340,9 +365,27 @@ export class CombatEngine {
       this.applyDamage(target, dmg);
       this.addLog(`${actor.name} 施展【${skill.name}】，对 ${target.name} 造成 ${dmg} 点伤害！`);
 
-      if (skill.applyStatus) {
-        target.statuses.push({ ...skill.applyStatus });
+      if (skill.detonateBurnPerStack && target.hp > 0) {
+        const burnStacks = this.getStatusStacks(target, 'BURN');
+        if (burnStacks > 0) {
+          const extraBurn = this.hasRelic('RELIC_CHERUBIM_SWORD') ? 4 : 0;
+          const burstDmg = burnStacks * (skill.detonateBurnPerStack + extraBurn);
+          target.statuses = target.statuses.filter((s) => s.type !== 'BURN');
+          this.applyDamage(target, burstDmg, true);
+          this.addLog(
+            `【天火引爆！】${actor.name} 引爆 ${target.name} 身上 ${burnStacks} 层灼烧，造成 ${burstDmg} 点神圣真伤！`,
+            'SYNERGY'
+          );
+        }
+      }
+
+      if (skill.applyStatus && target.hp > 0) {
+        this.addStatus(target, { ...skill.applyStatus });
         if (skill.applyStatus.type === 'BURN') this.triggerRelicSynergies('ON_BURN_APPLIED');
+      }
+
+      if (skill.stressDelta) {
+        this.applyStress(actor, skill.stressDelta);
       }
 
       if (skill.displacement && target.hp > 0) {
@@ -355,38 +398,82 @@ export class CombatEngine {
     } else if (skill.targetType === 'ENEMY_ALL') {
       this.state.enemies.forEach((e) => {
         if (e.hp <= 0) return;
+        if (skill.stripEnemyShield) {
+          e.statuses = e.statuses.filter((s) => s.type !== 'SHIELD');
+        }
         if (skill.damageMultiplier) {
-          const dmg = Math.round(actor.atk * (skill.damageMultiplier + lowHpBonus));
+          const dmg = Math.round(actor.atk * (skill.damageMultiplier + lowHpBonus) * blessingMult);
           this.applyDamage(e, dmg);
         }
-        if (skill.applyStatus) {
-          e.statuses.push({ ...skill.applyStatus });
+        if (skill.applyStatus && e.hp > 0) {
+          this.addStatus(e, { ...skill.applyStatus });
         }
       });
+      if (skill.stressDelta) {
+        this.state.party.forEach((p) => this.applyStress(p, skill.stressDelta!));
+      }
+      if (skill.partyStatus) {
+        this.state.party.forEach((p) => {
+          if (p.hp > 0) this.addStatus(p, { ...skill.partyStatus! });
+        });
+      }
       if (skill.id === 'SK_PURIFYING_FLAME') {
         this.state.faith = Math.min(this.state.maxFaith, this.state.faith + 8);
       }
       this.addLog(`${actor.name} 释放范围神术【${skill.name}】，神威席卷敌阵！`);
       if (skill.applyStatus?.type === 'BURN') this.triggerRelicSynergies('ON_BURN_APPLIED');
+    } else if (skill.targetType === 'ALLY_SINGLE') {
+      const target = this.state.party.find((p) => p.id === targetId && p.hp > 0)!;
+      if (skill.healAmount) {
+        const heal = Math.round(skill.healAmount * blessingMult);
+        target.hp = Math.min(target.maxHp, target.hp + heal);
+      }
+      if (skill.shieldAmount) {
+        this.grantShield(target, Math.round(skill.shieldAmount * blessingMult));
+      }
+      if (skill.stressDelta) {
+        this.applyStress(target, skill.stressDelta);
+      }
+      if (skill.applyStatus) {
+        this.addStatus(target, { ...skill.applyStatus });
+      }
+      if (skill.displacement) {
+        this.shiftUnitPosition(this.state.party, target.id, skill.displacement);
+      }
+      this.addLog(
+        `【圣约号令】${actor.name} 施展【${skill.name}】调遣 ${target.name}（当前 ${target.position} 号位）并赐予祝福！`,
+        'SYNERGY'
+      );
     } else if (skill.targetType === 'ALLY_ALL' || skill.targetType === 'SELF') {
       const targets = skill.targetType === 'SELF' ? [actor] : this.state.party.filter((p) => p.hp > 0);
       targets.forEach((t) => {
-        if (skill.healAmount) t.hp = Math.min(t.maxHp, t.hp + skill.healAmount);
-        if (skill.shieldAmount) this.grantShield(t, skill.shieldAmount);
+        if (skill.healAmount) {
+          t.hp = Math.min(t.maxHp, t.hp + Math.round(skill.healAmount * blessingMult));
+        }
+        if (skill.shieldAmount) {
+          this.grantShield(t, Math.round(skill.shieldAmount * blessingMult));
+        }
         if (skill.stressDelta) this.applyStress(t, skill.stressDelta);
+        if (skill.applyStatus && skill.targetType === 'ALLY_ALL') {
+          this.addStatus(t, { ...skill.applyStatus });
+        }
       });
       if (skill.id === 'SK_ARK_BARRIER') this.state.faith = Math.min(this.state.maxFaith, this.state.faith + 6);
       if (skill.id === 'SK_DAVID_HARP_PSALM') this.state.faith = Math.min(this.state.maxFaith, this.state.faith + 10);
       if (skill.id === 'SK_MARTYR_TAUNT' && skill.applyStatus) {
-        actor.statuses.push({ ...skill.applyStatus });
+        this.addStatus(actor, { ...skill.applyStatus });
         this.state.faith = Math.min(this.state.maxFaith, this.state.faith + 15);
       }
       if (skill.id === 'SK_MENORAH_LIGHT') this.state.faith = Math.min(this.state.maxFaith, this.state.faith + 18);
       this.addLog(`${actor.name} 发动【${skill.name}】，圣光笼罩了队伍！`);
     }
 
+    if (skill.faithGain) {
+      this.state.faith = Math.min(this.state.maxFaith, this.state.faith + skill.faithGain);
+    }
+
     if (skill.shieldAmount && skill.targetType === 'ENEMY_SINGLE') {
-      this.grantShield(actor, skill.shieldAmount);
+      this.grantShield(actor, Math.round(skill.shieldAmount * blessingMult));
     }
 
     if (skill.moveSelf) {

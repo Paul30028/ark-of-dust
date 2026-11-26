@@ -302,6 +302,97 @@ export const ALL_HERO_SKILLS: Skill[] = [
     targetType: 'ENEMY_ALL',
     damageMultiplier: 2.4,
   },
+
+  // ================= [可解锁新英雄] 士师底波拉 (HERO_DEBORAH) =================
+  {
+    id: 'SK_DEBORAH_PALM_DECREE',
+    heroId: 'HERO_DEBORAH',
+    name: '棕树统御',
+    level: 0,
+    isStarter: true,
+    description: '【2-4号位→选队友】拉近目标 2 格重整阵型，赐 12 盾、1 层【祝福】、降 10 压并 +6 信力。',
+    faithCost: 0,
+    validPositions: [2, 3, 4],
+    targetType: 'ALLY_SINGLE',
+    shieldAmount: 12,
+    stressDelta: -10,
+    applyStatus: { type: 'BLESSING', stacks: 1, duration: 2 },
+    displacement: -2,
+    faithGain: 6,
+  },
+  {
+    id: 'SK_DEBORAH_SONG_OF_VICTORY',
+    heroId: 'HERO_DEBORAH',
+    name: '底波拉凯歌',
+    level: 0,
+    isStarter: true,
+    description: '【3-4号位】全队获得 2 层【祝福】(+15%/层效果)、8 点圣盾并安抚 16 点压力。',
+    faithCost: 10,
+    validPositions: [3, 4],
+    targetType: 'ALLY_ALL',
+    shieldAmount: 8,
+    stressDelta: -16,
+    applyStatus: { type: 'BLESSING', stacks: 2, duration: 3 },
+  },
+  {
+    id: 'SK_DEBORAH_KISHON_DELUGE',
+    heroId: 'HERO_DEBORAH',
+    name: '基顺河洪流',
+    level: 0,
+    isStarter: false,
+    description: '【3-4号位】对敌方全体造成 115% 伤害并碎盾，全队获 1 层【祝福】并降 14 压。',
+    faithCost: 14,
+    validPositions: [3, 4],
+    targetType: 'ENEMY_ALL',
+    damageMultiplier: 1.15,
+    stressDelta: -14,
+    stripEnemyShield: true,
+    partyStatus: { type: 'BLESSING', stacks: 1, duration: 3 },
+  },
+
+  // ================= [可解锁新英雄] 先知以利亚 (HERO_ELIJAH) =================
+  {
+    id: 'SK_ELIJAH_CARMEL_EMBER',
+    heroId: 'HERO_ELIJAH',
+    name: '迦密烈焰',
+    level: 0,
+    isStarter: true,
+    description: '【2-4号位→打敌1-4】造成 95% 伤害、附加 3 层【灼烧】，并凝聚 5 点信力。',
+    faithCost: 0,
+    validPositions: [2, 3, 4],
+    targetPositions: [1, 2, 3, 4],
+    targetType: 'ENEMY_SINGLE',
+    damageMultiplier: 0.95,
+    applyStatus: { type: 'BURN', stacks: 3, duration: 3 },
+    faithGain: 5,
+  },
+  {
+    id: 'SK_ELIJAH_FIRE_DETONATE',
+    heroId: 'HERO_ELIJAH',
+    name: '烈火引爆',
+    level: 0,
+    isStarter: true,
+    description: '【2-4号位→打敌1-3】造成 120% 伤害，并引爆目标全部【灼烧】（每层 12 点真伤）。',
+    faithCost: 10,
+    validPositions: [2, 3, 4],
+    targetPositions: [1, 2, 3],
+    targetType: 'ENEMY_SINGLE',
+    damageMultiplier: 1.2,
+    detonateBurnPerStack: 12,
+  },
+  {
+    id: 'SK_ELIJAH_HEAVEN_FIRE',
+    heroId: 'HERO_ELIJAH',
+    name: '召请天火',
+    level: 0,
+    isStarter: false,
+    description: '【2-4号位】消耗 22 信力降下天火，对敌方全体造成 200% 爆发伤害并附加 3 层【灼烧】！',
+    faithCost: 22,
+    validPositions: [2, 3, 4],
+    targetType: 'ENEMY_ALL',
+    damageMultiplier: 2.0,
+    applyStatus: { type: 'BURN', stacks: 3, duration: 3 },
+  },
 ];
 
 export interface HeroCatalogEntry {
@@ -321,7 +412,9 @@ export const HERO_CATALOG: HeroCatalogEntry[] = [
   { id: 'HERO_LEVITE', name: '以利亚撒', title: '利未大祭司 · 圣言牧者', roleDesc: '后排群疗降压 / 圣火灼烧铺场', unlockCost: 0, baseHp: 55, baseAtk: 11, preferredPos: 3 },
   { id: 'HERO_BEZALEL', name: '比撒列', title: '圣所工匠 · 约柜守护者', roleDesc: '后排全队圣盾 / 施恩座AOE爆发', unlockCost: 0, baseHp: 60, baseAtk: 12, preferredPos: 4 },
   { id: 'HERO_DAVID', name: '大卫', title: '伯利恒牧羊人 · 圣咏狙击手', roleDesc: '后排全屏狙击 / 竖琴零消耗安抚压力', unlockCost: 100, baseHp: 58, baseAtk: 19, preferredPos: 4 },
+  { id: 'HERO_DEBORAH', name: '底波拉', title: '以色列士师 · 棕树下先知', roleDesc: '后排全队祝福 / 调遣队友站位 / 群策降压', unlockCost: 120, baseHp: 64, baseAtk: 14, preferredPos: 3 },
   { id: 'HERO_SAMSON', name: '参孙', title: '拿细耳力士 · 狂暴毁灭者', roleDesc: '前排极致物理AOE / 舍身爆发输出', unlockCost: 150, baseHp: 95, baseAtk: 23, preferredPos: 1 },
+  { id: 'HERO_ELIJAH', name: '以利亚', title: '提斯比先知 · 烈火使者', roleDesc: '中后排灼烧引爆 / 消耗信力召唤天火爆发', unlockCost: 160, baseHp: 62, baseAtk: 18, preferredPos: 3 },
 ];
 
 export function upgradeSkill(skill: Skill): Skill {
@@ -330,6 +423,18 @@ export function upgradeSkill(skill: Skill): Skill {
   const newMult = skill.damageMultiplier ? Number((skill.damageMultiplier + 0.35).toFixed(2)) : undefined;
   const newHeal = skill.healAmount ? skill.healAmount + 7 : undefined;
   const newShield = skill.shieldAmount ? skill.shieldAmount + 6 : undefined;
+  const newStressDelta =
+    skill.stressDelta !== undefined && skill.stressDelta < 0 ? skill.stressDelta - 6 : skill.stressDelta;
+  const shouldUpgradeStatus =
+    skill.applyStatus && !(skill.targetType === 'SELF' && skill.applyStatus.type === 'POISON');
+  const newApplyStatus = shouldUpgradeStatus
+    ? { ...skill.applyStatus!, stacks: skill.applyStatus!.stacks + 1 }
+    : skill.applyStatus;
+  const newPartyStatus = skill.partyStatus
+    ? { ...skill.partyStatus, stacks: skill.partyStatus.stacks + 1 }
+    : undefined;
+  const newFaithGain = skill.faithGain ? skill.faithGain + 3 : undefined;
+  const newDetonateBurn = skill.detonateBurnPerStack ? skill.detonateBurnPerStack + 4 : undefined;
 
   return {
     ...skill,
@@ -339,7 +444,12 @@ export function upgradeSkill(skill: Skill): Skill {
     damageMultiplier: newMult,
     healAmount: newHeal,
     shieldAmount: newShield,
-    description: `【淬炼强化】${skill.description}（威力提升，信力消耗降低）`,
+    stressDelta: newStressDelta,
+    applyStatus: newApplyStatus,
+    partyStatus: newPartyStatus,
+    faithGain: newFaithGain,
+    detonateBurnPerStack: newDetonateBurn,
+    description: `【淬炼+1】${skill.description}（威力/层数强化，消耗降低）`,
   };
 }
 

@@ -19,6 +19,7 @@ import {
   DecreeEvent,
 } from '@/game/run/expeditionMap';
 import {
+  DEFAULT_META_SAVE,
   loadMetaSave,
   saveMetaData,
   MetaSaveData,
@@ -60,7 +61,7 @@ type RunPhase =
 
 export default function RoguelikeExpeditionManager() {
   const { t, locale } = useGlobalLocale();
-  const [meta, setMeta] = useState<MetaSaveData>(() => loadMetaSave());
+  const [meta, setMeta] = useState<MetaSaveData>(DEFAULT_META_SAVE);
   const [selectedRoster, setSelectedRoster] = useState<string[]>([
     'HERO_JOSHUA',
     'HERO_CALEB',
@@ -68,10 +69,11 @@ export default function RoguelikeExpeditionManager() {
     'HERO_BEZALEL',
   ]);
   const [showCompendium, setShowCompendium] = useState<boolean>(false);
+  const [showVictoryChronicle, setShowVictoryChronicle] = useState<boolean>(false);
 
   const [phase, setPhase] = useState<RunPhase>('SANCTUARY_SETUP');
   const [chapter, setChapter] = useState<1 | 2 | 3>(1);
-  const [mapLayers, setMapLayers] = useState<MapNode[][]>(() => generateProceduralChapterMap(1));
+  const [mapLayers, setMapLayers] = useState<MapNode[][]>([]);
   const [currentLayer, setCurrentLayer] = useState<number>(1);
   const [activeNode, setActiveNode] = useState<MapNode | null>(null);
   const [activeDecree, setActiveDecree] = useState<DecreeEvent>(DECREE_EVENTS[0]);
@@ -290,18 +292,28 @@ export default function RoguelikeExpeditionManager() {
 
     return (
       <div className="min-h-screen bg-[#0b0907] text-stone-200 font-serif p-6 flex flex-col justify-between select-none relative">
-        <header className="max-w-5xl w-full mx-auto flex flex-wrap items-center justify-between gap-4 border-b border-amber-900/40 pb-4">
+        <header className="max-w-6xl w-full mx-auto flex flex-wrap items-center justify-between gap-4 border-b border-amber-900/40 pb-4">
           <div>
             <h1 className="text-3xl font-bold text-amber-400 tracking-widest">{t.gameTitle}</h1>
             <p className="text-xs text-stone-400 mt-1">{t.gameSubtitle}</p>
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center gap-3">
             <button
               onClick={() => setShowCompendium(true)}
               className="px-4 py-2 rounded-full bg-stone-900 hover:border-amber-400 border border-stone-700 text-amber-200 text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
             >
               <Library className="w-4 h-4 text-amber-400" />
               <span>{locale === 'zh' ? '圣约图鉴（圣物与流派）' : 'Covenant Compendium'}</span>
+            </button>
+
+            <button
+              onClick={() => setShowVictoryChronicle(true)}
+              className="px-4 py-2 rounded-full bg-stone-900 hover:border-amber-400 border border-stone-700 text-amber-200 text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
+            >
+              <Trophy className="w-4 h-4 text-amber-400" />
+              <span>
+                {t.victoryChronicleBtn} ({meta.victoryHistory.length})
+              </span>
             </button>
 
             <div className="px-4 py-2 rounded-full bg-amber-950/70 border border-amber-500/60 text-amber-300 text-xs font-bold flex items-center gap-1.5">
@@ -312,6 +324,101 @@ export default function RoguelikeExpeditionManager() {
           </div>
         </header>
 
+        {/* 历代得胜碑文弹窗 */}
+        <AnimatePresence>
+          {showVictoryChronicle && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setShowVictoryChronicle(false)}
+              className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-6"
+            >
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="max-w-3xl w-full max-h-[85vh] overflow-y-auto bg-stone-950 border-2 border-amber-700/70 rounded-2xl p-6 space-y-5 shadow-2xl"
+              >
+                <div className="flex items-center justify-between border-b border-stone-800 pb-3">
+                  <div>
+                    <h2 className="text-xl font-bold text-amber-300 flex items-center gap-2">
+                      <Trophy className="w-5 h-5 text-amber-400" />
+                      <span>{t.victoryChronicleTitle}</span>
+                    </h2>
+                    <p className="text-xs text-stone-400 mt-0.5">{t.victoryChronicleSubtitle}</p>
+                  </div>
+                  <button
+                    onClick={() => setShowVictoryChronicle(false)}
+                    className="p-2 rounded-full bg-stone-900 hover:bg-stone-800 text-stone-400 cursor-pointer"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-3 text-xs">
+                  <span className="px-3 py-1 rounded-full bg-amber-950/70 border border-amber-700/50 text-amber-300 font-bold">
+                    {t.totalVictories}：{meta.totalVictories}
+                  </span>
+                  <span className="px-3 py-1 rounded-full bg-stone-900 border border-stone-700 text-stone-300">
+                    {t.unlockedUpTo} Lv.{meta.maxAscensionUnlocked}
+                  </span>
+                </div>
+
+                {meta.victoryHistory.length === 0 ? (
+                  <div className="p-8 rounded-xl border border-stone-800 bg-stone-900/50 text-center space-y-2">
+                    <ScrollText className="w-8 h-8 text-amber-600/70 mx-auto" />
+                    <p className="text-sm text-stone-400 leading-relaxed">{t.victoryChronicleEmpty}</p>
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {meta.victoryHistory.map((record, idx) => {
+                      const plague = PLAGUE_ASCENSIONS[record.ascension];
+                      return (
+                        <div
+                          key={record.id}
+                          className="p-4 rounded-xl bg-gradient-to-r from-stone-900/95 to-[#17120d] border border-amber-800/50 space-y-2.5"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex items-center gap-2">
+                              <span className="px-2 py-0.5 rounded bg-amber-500/20 border border-amber-500/50 text-amber-300 text-xs font-bold">
+                                #{idx + 1}
+                              </span>
+                              <span className="text-sm font-bold text-amber-200">
+                                {locale === 'zh' ? `十灾 Lv.${record.ascension}` : `Plague Lv.${record.ascension}`}
+                                {plague ? ` · ${plague.name}` : ''}
+                              </span>
+                            </div>
+                            <span className="text-xs text-stone-400">{record.date}</span>
+                          </div>
+
+                          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {record.heroNames.map((heroName, hIdx) => (
+                                <span
+                                  key={`${record.id}-${hIdx}-${heroName}`}
+                                  className="px-2.5 py-1 rounded-full bg-stone-950 border border-stone-700 text-xs text-stone-200"
+                                >
+                                  {hIdx + 1}
+                                  {t.slotBadge} · {heroName}
+                                </span>
+                              ))}
+                            </div>
+                            <span className="px-3 py-1 rounded-full bg-amber-950/60 border border-amber-700/50 text-xs text-amber-300 flex items-center gap-1">
+                              <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+                              {locale === 'zh'
+                                ? `圣物 ${record.relicCount} 件`
+                                : `${record.relicCount} Relics`}
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
         {/* 圣约图鉴馆弹窗 */}
         <AnimatePresence>
           {showCompendium && (
@@ -319,9 +426,13 @@ export default function RoguelikeExpeditionManager() {
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
+              onClick={() => setShowCompendium(false)}
               className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-6"
             >
-              <div className="max-w-4xl w-full max-h-[85vh] overflow-y-auto bg-stone-950 border-2 border-amber-700/70 rounded-2xl p-6 space-y-6 shadow-2xl">
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="max-w-4xl w-full max-h-[85vh] overflow-y-auto bg-stone-950 border-2 border-amber-700/70 rounded-2xl p-6 space-y-6 shadow-2xl"
+              >
                 <div className="flex items-center justify-between border-b border-stone-800 pb-3">
                   <div>
                     <h2 className="text-xl font-bold text-amber-300">
@@ -363,11 +474,11 @@ export default function RoguelikeExpeditionManager() {
           )}
         </AnimatePresence>
 
-        <main className="max-w-5xl w-full mx-auto my-6 space-y-6">
+        <main className="max-w-6xl w-full mx-auto my-6 space-y-6">
           <section className="space-y-3">
             <h2 className="text-base font-bold text-amber-200">{t.step1Title}</h2>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
               {HERO_CATALOG.map((hero) => {
                 const isUnlocked = meta.unlockedHeroIds.includes(hero.id);
                 const rosterIndex = selectedRoster.indexOf(hero.id);
@@ -377,7 +488,7 @@ export default function RoguelikeExpeditionManager() {
                   <div
                     key={hero.id}
                     onClick={() => isUnlocked && toggleRosterHero(hero.id)}
-                    className={`p-4 rounded-xl border-2 transition flex items-center gap-4 ${
+                    className={`p-3.5 rounded-xl border-2 transition flex items-center gap-3 ${
                       !isUnlocked
                         ? 'bg-stone-950/60 border-stone-800/80 opacity-80'
                         : isSelected
@@ -385,20 +496,23 @@ export default function RoguelikeExpeditionManager() {
                         : 'bg-stone-900/70 border-stone-800 hover:border-stone-600 cursor-pointer'
                     }`}
                   >
-                    <div className="w-16 h-20 shrink-0 flex items-center justify-center">
+                    <div className="w-14 h-20 shrink-0 flex items-center justify-center">
                       <UnitArtwork id={hero.id} />
                     </div>
                     <div className="flex-1 min-w-0 space-y-1">
-                      <div className="flex items-center justify-between">
-                        <span className="font-bold text-sm text-stone-100">{hero.name}</span>
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="font-bold text-sm text-stone-100 truncate">{hero.name}</span>
                         {isSelected && (
-                          <span className="px-2 py-0.5 text-[10px] rounded-full bg-amber-500 text-stone-950 font-bold flex items-center gap-1">
+                          <span className="px-2 py-0.5 text-[10px] rounded-full bg-amber-500 text-stone-950 font-bold flex items-center gap-1 shrink-0">
                             <CheckCircle2 className="w-3 h-3" /> {rosterIndex + 1}{t.slotBadge}
                           </span>
                         )}
                       </div>
                       <div className="text-[11px] text-amber-400/90 truncate">{hero.title}</div>
                       <p className="text-[11px] text-stone-400 line-clamp-2">{hero.roleDesc}</p>
+                      <div className="text-[10px] text-stone-500">
+                        HP {hero.baseHp} · ATK {hero.baseAtk} · {locale === 'zh' ? `推荐 ${hero.preferredPos}号位` : `Pref Pos ${hero.preferredPos}`}
+                      </div>
 
                       {!isUnlocked && (
                         <button
@@ -407,7 +521,7 @@ export default function RoguelikeExpeditionManager() {
                             handleUnlockHero(hero.id, hero.unlockCost);
                           }}
                           disabled={meta.starShards < hero.unlockCost}
-                          className="mt-2 inline-flex items-center gap-1 px-3 py-1 rounded-full bg-amber-600 hover:bg-amber-500 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 font-bold text-xs cursor-pointer"
+                          className="mt-1.5 inline-flex items-center gap-1 px-3 py-1 rounded-full bg-amber-600 hover:bg-amber-500 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 font-bold text-xs cursor-pointer"
                         >
                           <Lock className="w-3 h-3" /> {hero.unlockCost} {t.unlockCost}
                         </button>
@@ -453,7 +567,7 @@ export default function RoguelikeExpeditionManager() {
           </section>
         </main>
 
-        <footer className="max-w-5xl w-full mx-auto flex justify-end pt-2">
+        <footer className="max-w-6xl w-full mx-auto flex justify-center sm:justify-end pt-2 pb-12">
           <button
             disabled={selectedRoster.length !== 4}
             onClick={startNewExpedition}
