@@ -37,7 +37,7 @@ interface TacticalCombatStageProps {
   encounterTitle: string;
   initialParty: Combatant[];
   initialEnemies: Combatant[];
-  equippedRelics: RelicDefinition[];
+  equippedRelics: RelicDefinition[]; ascensionLevel?: number;
   onVictory: (survivingParty: Combatant[]) => void;
   onDefeatRestart: () => void;
 }
@@ -46,13 +46,13 @@ export default function TacticalCombatStage({
   encounterTitle,
   initialParty,
   initialEnemies,
-  equippedRelics,
+  equippedRelics, ascensionLevel = 0,
   onVictory,
   onDefeatRestart,
 }: TacticalCombatStageProps) {
   const engineRef = useRef<CombatEngine | null>(null);
   if (!engineRef.current) {
-    engineRef.current = new CombatEngine(initialParty, initialEnemies, equippedRelics);
+    engineRef.current = new CombatEngine(initialParty, initialEnemies, equippedRelics, ascensionLevel);
   }
 
   const [snap, setSnap] = useState<CombatSnapshot>(engineRef.current.state);
