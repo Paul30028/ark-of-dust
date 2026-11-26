@@ -1,6 +1,8 @@
-import { Combatant, RelicDefinition } from '../combat/types';
+import { Combatant, RelicDefinition, TabernacleEra } from '../combat/types';
 import { SupplyDefinition } from '../combat/supplies';
 import { MapNode } from '../run/expeditionMap';
+import { CaravanState } from '../run/caravan';
+import { getStorageAdapter } from './storageAdapter';
 
 export interface VictoryRecord {
   id: string;
@@ -9,6 +11,9 @@ export interface VictoryRecord {
   heroNames: string[];
   relicCount: number;
   seed?: string;
+  followersSaved?: number;
+  eraReached?: TabernacleEra;
+  enactedLawCount?: number;
 }
 
 export interface MetaSaveData {
@@ -27,10 +32,12 @@ export interface ActiveRunSave {
   currentLayer: number;
   mapLayers: MapNode[][];
   party: Combatant[];
+  reserveParty?: Combatant[];
   equippedRelics: RelicDefinition[];
   supplies: SupplyDefinition[];
   selectedRoster: string[];
   ascension: number;
+  caravan?: CaravanState;
 }
 
 export const PLAGUE_ASCENSIONS: { level: number; name: string; desc: string }[] = [
@@ -60,9 +67,8 @@ export const DEFAULT_META_SAVE: MetaSaveData = {
 };
 
 export function loadMetaSave(): MetaSaveData {
-  if (typeof window === 'undefined') return DEFAULT_META_SAVE;
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = getStorageAdapter().getItem(STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
       return {
@@ -77,16 +83,14 @@ export function loadMetaSave(): MetaSaveData {
 }
 
 export function saveMetaData(data: MetaSaveData) {
-  if (typeof window === 'undefined') return;
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+    getStorageAdapter().setItem(STORAGE_KEY, JSON.stringify(data));
   } catch {}
 }
 
 export function loadActiveRun(): ActiveRunSave | null {
-  if (typeof window === 'undefined') return null;
   try {
-    const raw = localStorage.getItem(ACTIVE_RUN_KEY);
+    const raw = getStorageAdapter().getItem(ACTIVE_RUN_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as ActiveRunSave;
     if (parsed && Array.isArray(parsed.party) && parsed.party.length > 0 && Array.isArray(parsed.mapLayers)) {
@@ -97,15 +101,13 @@ export function loadActiveRun(): ActiveRunSave | null {
 }
 
 export function saveActiveRun(run: ActiveRunSave) {
-  if (typeof window === 'undefined') return;
   try {
-    localStorage.setItem(ACTIVE_RUN_KEY, JSON.stringify(run));
+    getStorageAdapter().setItem(ACTIVE_RUN_KEY, JSON.stringify(run));
   } catch {}
 }
 
 export function clearActiveRun() {
-  if (typeof window === 'undefined') return;
   try {
-    localStorage.removeItem(ACTIVE_RUN_KEY);
+    getStorageAdapter().removeItem(ACTIVE_RUN_KEY);
   } catch {}
 }

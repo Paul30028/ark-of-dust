@@ -67,6 +67,35 @@ export interface RelicDefinition {
   trigger: CombatTrigger;
 }
 
+export type TabernacleEra = 1 | 2 | 3;
+
+export type CampBuildingId =
+  | 'BLD_TABERNACLE'
+  | 'BLD_GRANARY'
+  | 'BLD_FORGE_ALTAR'
+  | 'BLD_BARRACKS';
+
+export type AuxiliaryTroopId =
+  | 'AUX_BENJAMIN_SLINGERS'
+  | 'AUX_LEVITE_TRUMPETERS'
+  | 'AUX_JUDAH_SPEARMEN';
+
+export interface CombatRunModifiers {
+  startFaithDelta: number;
+  startShieldAll: number;
+  atkBonusFlat: number;
+  extraMaxHpFlat: number;
+  starvingPenalty: boolean;
+  eraSiegeAura: boolean;
+  postVictoryStressDelta?: number;
+  killFaithBonus?: number;
+  startStressDelta?: number;
+  auxiliary?: {
+    id: AuxiliaryTroopId;
+    tier: number;
+  } | null;
+}
+
 export interface CombatLogEntry {
   id: string;
   text: string;

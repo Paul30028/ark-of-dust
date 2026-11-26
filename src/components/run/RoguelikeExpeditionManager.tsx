@@ -10,7 +10,7 @@ import {
 } from '@/game/combat/entities';
 import { ALL_RELICS } from '@/game/combat/relics';
 import { ALL_SUPPLIES, MAX_SUPPLIES, SupplyDefinition } from '@/game/combat/supplies';
-import { Combatant, RelicDefinition, Skill } from '@/game/combat/types';
+import { Combatant, RelicDefinition, Skill, AuxiliaryTroopId, CampBuildingId } from '@/game/combat/types';
 import { createChapterEncounter } from '@/game/run/encounters';
 import {
   generateProceduralChapterMap,
@@ -19,6 +19,23 @@ import {
   MapNode,
   DecreeEvent,
 } from '@/game/run/expeditionMap';
+import {
+  CaravanState,
+  createInitialCaravanState,
+  normalizeCaravanState,
+  advanceMarchStep,
+  applyCombatVictoryToCaravan,
+  openCampSession,
+  upgradeCampBuilding,
+  advanceTabernacleEra,
+  buyCampRations,
+  recruitOrUpgradeAuxiliary,
+  assignStewardDuty,
+  enactWildernessLaw,
+  quellKorahRebellion,
+  computeCombatRunModifiers,
+} from '@/game/run/caravan';
+import { LawDefinition, pickNextLawChoices } from '@/game/run/laws';
 import {
   DEFAULT_META_SAVE,
   loadMetaSave,
@@ -50,6 +67,8 @@ import {
 import TacticalCombatStage from '@/components/combat/TacticalCombatStage';
 import { UnitArtwork } from '@/components/combat/UnitArtwork';
 import { SkillEmblem, RelicEmblem } from '@/components/combat/CardAndRelicEmblems';
+import TabernacleCampStage, { CaravanStatusStrip } from '@/components/run/TabernacleCampStage';
+import { WildernessLawCouncilCard, KorahRebellionCard } from '@/components/run/LawCouncilCard';
 import { combatAudio } from '@/game/audio/CombatAudio';
 import {
   Swords,
@@ -63,7 +82,6 @@ import {
   Compass,
   Trophy,
   BookOpen,
-  ArrowUpCircle,
   Lock,
   CheckCircle2,
   Play,
@@ -82,6 +100,8 @@ type RunPhase =
   | 'SKILL_DRAFT'
   | 'ALTAR'
   | 'DECREE'
+  | 'LAW_COUNCIL'
+  | 'KORAH_REBELLION'
   | 'CAMPAIGN_VICTORY'
   | 'CAMPAIGN_DEFEAT';
 
@@ -98,6 +118,7 @@ export default function RoguelikeExpeditionManager() {
   const [compendiumTab, setCompendiumTab] = useState<'RELICS' | 'HEROES' | 'ACHIEVEMENTS'>('RELICS');
   const [showVictoryChronicle, setShowVictoryChronicle] = useState<boolean>(false);
   const [salvagedShards, setSalvagedShards] = useState<number>(0);
+  const [earnedVictoryShards, setEarnedVictoryShards] = useState<number>(0);
   const [runSeed, setRunSeed] = useState<string>('ARK-EXODUS');
   const [savedRun, setSavedRun] = useState<ActiveRunSave | null>(null);
   const [achievementToast, setAchievementToast] = useState<AchievementDefinition | null>(null);
@@ -115,12 +136,18 @@ export default function RoguelikeExpeditionManager() {
   const [activeDecree, setActiveDecree] = useState<DecreeEvent>(DECREE_EVENTS[0]);
 
   const [party, setParty] = useState<Combatant[]>([]);
+  const [reserveParty, setReserveParty] = useState<Combatant[]>([]);
+  const [caravan, setCaravan] = useState<CaravanState>(createInitialCaravanState());
+  const [lawChoices, setLawChoices] = useState<[LawDefinition, LawDefinition] | null>(null);
+  const [campFeedback, setCampFeedback] = useState<string | null>(null);
+  const [marchBanner, setMarchBanner] = useState<string | null>(null);
+  const [defeatReason, setDefeatReason] = useState<'COMBAT' | 'HOST_COLLAPSED'>('COMBAT');
+
   const [equippedRelics, setEquippedRelics] = useState<RelicDefinition[]>([ALL_RELICS[0]]);
   const [supplies, setSupplies] = useState<SupplyDefinition[]>([ALL_SUPPLIES[0], ALL_SUPPLIES[1]]);
   const [draftRelics, setDraftRelics] = useState<RelicDefinition[]>([]);
   const [draftSkills, setDraftSkills] = useState<Skill[]>([]);
   const [currentEnemies, setCurrentEnemies] = useState<Combatant[]>([]);
-  const [altarUpgradeMode, setAltarUpgradeMode] = useState<boolean>(false);
 
   useEffect(() => {
     setMeta(loadMetaSave());
@@ -187,7 +214,9 @@ export default function RoguelikeExpeditionManager() {
     nextParty: Combatant[],
     nextRelics: RelicDefinition[],
     nextSupplies: SupplyDefinition[],
-    nextRoster: string[]
+    nextRoster: string[],
+    nextCaravan: CaravanState = caravan,
+    nextReserve: Combatant[] = reserveParty
   ) => {
     const payload: ActiveRunSave = {
       seed: nextSeed,
@@ -195,10 +224,12 @@ export default function RoguelikeExpeditionManager() {
       currentLayer: nextLayer,
       mapLayers: nextLayers,
       party: nextParty,
+      reserveParty: nextReserve,
       equippedRelics: nextRelics,
       supplies: nextSupplies,
       selectedRoster: nextRoster,
       ascension: meta.selectedAscension,
+      caravan: nextCaravan,
     };
     saveActiveRun(payload);
     setSavedRun(payload);
@@ -211,10 +242,18 @@ export default function RoguelikeExpeditionManager() {
     setRunSeed(activeSeed);
     const ch1Rng = createSeededRng(`${activeSeed}-C1-MAP`);
     const initialParty = buildPartyFromSelection(selectedRoster);
+    const reserveIds = meta.unlockedHeroIds.filter((id) => !selectedRoster.includes(id));
+    const initialReserve = buildPartyFromSelection(reserveIds);
+    const initialCaravan = createInitialCaravanState();
     const initialRelics = [ALL_RELICS[0]];
     const initialSupplies = [ALL_SUPPLIES[0], ALL_SUPPLIES[1]];
     const initialMap = generateProceduralChapterMap(1, ch1Rng);
     setParty(initialParty);
+    setReserveParty(initialReserve);
+    setCaravan(initialCaravan);
+    setMarchBanner(null);
+    setCampFeedback(null);
+    setDefeatReason('COMBAT');
     setEquippedRelics(initialRelics);
     setSupplies(initialSupplies);
     setRunMetrics({ stunsInflicted: 0, virtuesTriggered: 0, burnDetonations: 0 });
@@ -222,18 +261,35 @@ export default function RoguelikeExpeditionManager() {
     setMapLayers(initialMap);
     setCurrentLayer(1);
     setActiveNode(null);
-    persistRunSnapshot(activeSeed, 1, 1, initialMap, initialParty, initialRelics, initialSupplies, selectedRoster);
+    persistRunSnapshot(
+      activeSeed,
+      1,
+      1,
+      initialMap,
+      initialParty,
+      initialRelics,
+      initialSupplies,
+      selectedRoster,
+      initialCaravan,
+      initialReserve
+    );
     setPhase('MAP');
   };
 
   const handleResumeRun = () => {
     if (!savedRun) return;
     combatAudio.playHolyFire();
+    const normCaravan = normalizeCaravanState(savedRun.caravan);
+    const normReserve = savedRun.reserveParty || [];
     setRunSeed(savedRun.seed);
     setChapter(savedRun.chapter);
     setCurrentLayer(savedRun.currentLayer);
     setMapLayers(savedRun.mapLayers);
     setParty(savedRun.party);
+    setReserveParty(normReserve);
+    setCaravan(normCaravan);
+    setMarchBanner(null);
+    setCampFeedback(null);
     setEquippedRelics(savedRun.equippedRelics);
     setSupplies(savedRun.supplies);
     setSelectedRoster(savedRun.selectedRoster);
@@ -241,11 +297,7 @@ export default function RoguelikeExpeditionManager() {
     setPhase('MAP');
   };
 
-  const handleSelectNode = (node: MapNode) => {
-    if (node.layer !== currentLayer) return;
-    setActiveNode(node);
-    const nodeRng = createSeededRng(`${runSeed}-C${chapter}-L${currentLayer}-${node.id}`);
-
+  const openNodeAfterMarch = (node: MapNode, activeCaravan: CaravanState, nodeRng: () => number) => {
     if (node.type === 'COMBAT' || node.type === 'ELITE' || node.type === 'BOSS') {
       combatAudio.playSlash();
       const tier = node.type === 'COMBAT' ? 'NORMAL' : node.type === 'ELITE' ? 'ELITE' : 'BOSS';
@@ -253,29 +305,82 @@ export default function RoguelikeExpeditionManager() {
       setPhase('COMBAT');
     } else if (node.type === 'ALTAR') {
       combatAudio.playShieldBlessing();
-      setAltarUpgradeMode(false);
+      const campReady = openCampSession(activeCaravan);
+      setCaravan(campReady);
+      setCampFeedback(null);
+      persistRunSnapshot(runSeed, chapter, currentLayer, mapLayers, party, equippedRelics, supplies, selectedRoster, campReady, reserveParty);
       setPhase('ALTAR');
     } else if (node.type === 'DECREE') {
       combatAudio.playHolyFire();
-      const randomEvent = DECREE_EVENTS[Math.floor(nodeRng() * DECREE_EVENTS.length)];
-      setActiveDecree(randomEvent);
-      setPhase('DECREE');
+      const lawPair = pickNextLawChoices(activeCaravan.activeLaws, activeCaravan.era, nodeRng);
+      if (lawPair) {
+        setLawChoices(lawPair);
+        setPhase('LAW_COUNCIL');
+      } else {
+        const randomEvent = DECREE_EVENTS[Math.floor(nodeRng() * DECREE_EVENTS.length)];
+        setActiveDecree(randomEvent);
+        setPhase('DECREE');
+      }
     }
+  };
+
+  const handleSelectNode = (node: MapNode) => {
+    if (node.layer !== currentLayer) return;
+    setActiveNode(node);
+    const nodeRng = createSeededRng(`${runSeed}-C${chapter}-L${currentLayer}-${node.id}`);
+    const marchRes = advanceMarchStep(caravan, chapter, nodeRng);
+    const nextCaravan = marchRes.caravan;
+    setCaravan(nextCaravan);
+
+    const marchEvt = marchRes.events.find((e) => e.type === 'MARCH_CONSUMED');
+    if (marchEvt && marchEvt.type === 'MARCH_CONSUMED') {
+      setMarchBanner(
+        marchEvt.starved
+          ? locale === 'zh'
+            ? '⚠️ 干粮耗尽！陷入饥渴行军：遗民 -35，盼望 -8，下战全员压力 +12'
+            : '⚠️ Rations exhausted! Starvation march: Host -35, Hope -8, +12 Combat Stress'
+          : marchEvt.rationsSpent === 0
+          ? locale === 'zh'
+            ? '🌾 粮棚恩庇：本次行军免除口粮消耗！'
+            : '🌾 Manna Granary blessing: marched ration-free!'
+          : null
+      );
+    }
+
+    if (marchRes.events.some((e) => e.type === 'CARAVAN_COLLAPSED')) {
+      handleCampaignDefeat('HOST_COLLAPSED');
+      return;
+    }
+
+    if (marchRes.events.some((e) => e.type === 'REBELLION_TRIGGERED') || nextCaravan.rebellionPending) {
+      persistRunSnapshot(runSeed, chapter, currentLayer, mapLayers, party, equippedRelics, supplies, selectedRoster, nextCaravan, reserveParty);
+      setPhase('KORAH_REBELLION');
+      return;
+    }
+
+    persistRunSnapshot(runSeed, chapter, currentLayer, mapLayers, party, equippedRelics, supplies, selectedRoster, nextCaravan, reserveParty);
+    openNodeAfterMarch(node, nextCaravan, nodeRng);
   };
 
   const advanceMapLayerOrChapter = (override?: {
     nextParty?: Combatant[];
     nextRelics?: RelicDefinition[];
     nextSupplies?: SupplyDefinition[];
+    nextCaravan?: CaravanState;
+    nextReserve?: Combatant[];
+    nextRoster?: string[];
   }) => {
     const p = override?.nextParty || party;
     const r = override?.nextRelics || equippedRelics;
     const s = override?.nextSupplies || supplies;
+    const c = override?.nextCaravan || caravan;
+    const res = override?.nextReserve || reserveParty;
+    const ros = override?.nextRoster || selectedRoster;
 
     if (currentLayer < 6) {
       const nextLayer = currentLayer + 1;
       setCurrentLayer(nextLayer);
-      persistRunSnapshot(runSeed, chapter, nextLayer, mapLayers, p, r, s, selectedRoster);
+      persistRunSnapshot(runSeed, chapter, nextLayer, mapLayers, p, r, s, ros, c, res);
       setPhase('MAP');
     } else if (chapter < 3) {
       const nextChapter = (chapter + 1) as 2 | 3;
@@ -283,10 +388,13 @@ export default function RoguelikeExpeditionManager() {
       setChapter(nextChapter);
       setMapLayers(nextMap);
       setCurrentLayer(1);
-      persistRunSnapshot(runSeed, nextChapter, 1, nextMap, p, r, s, selectedRoster);
+      persistRunSnapshot(runSeed, nextChapter, 1, nextMap, p, r, s, ros, c, res);
       setPhase('MAP');
     } else {
-      const earnedShards = 65 + meta.selectedAscension * 25;
+      const followerBonus = Math.floor(c.followers / 40);
+      const eraBonus = (c.era - 1) * 15;
+      const earnedShards = 65 + meta.selectedAscension * 25 + followerBonus + eraBonus;
+      setEarnedVictoryShards(earnedShards);
       clearActiveRun();
       setSavedRun(null);
       const nextMeta = applyAchievements(
@@ -303,6 +411,9 @@ export default function RoguelikeExpeditionManager() {
               heroNames: p.map((h) => h.name),
               relicCount: r.length,
               seed: runSeed,
+              followersSaved: c.followers,
+              eraReached: c.era,
+              enactedLawCount: c.activeLaws.length,
             },
             ...(meta.victoryHistory || []).slice(0, 9),
           ],
@@ -325,6 +436,10 @@ export default function RoguelikeExpeditionManager() {
     }));
     setParty(cleanedParty);
 
+    const nodeTier = activeNode?.type === 'BOSS' ? 'BOSS' : activeNode?.type === 'ELITE' ? 'ELITE' : 'COMBAT';
+    const nextCaravan = applyCombatVictoryToCaravan(caravan, nodeTier, chapter, meta.selectedAscension);
+    setCaravan(nextCaravan);
+
     const mergedMetrics: CombatMetrics = {
       stunsInflicted: runMetrics.stunsInflicted + (combatMetrics?.stunsInflicted || 0),
       virtuesTriggered: runMetrics.virtuesTriggered + (combatMetrics?.virtuesTriggered || 0),
@@ -345,7 +460,7 @@ export default function RoguelikeExpeditionManager() {
 
     if (activeNode?.type === 'BOSS') {
       if (chapter === 3) {
-        advanceMapLayerOrChapter({ nextParty: cleanedParty, nextSupplies: baseSupplies });
+        advanceMapLayerOrChapter({ nextParty: cleanedParty, nextSupplies: baseSupplies, nextCaravan });
         return;
       }
       const unowned = ALL_RELICS.filter((r) => !equippedRelics.some((eq) => eq.id === r.id));
@@ -354,7 +469,7 @@ export default function RoguelikeExpeditionManager() {
         setDraftRelics(shuffled);
         setPhase('RELIC_DRAFT');
       } else {
-        advanceMapLayerOrChapter({ nextParty: cleanedParty, nextSupplies: baseSupplies });
+        advanceMapLayerOrChapter({ nextParty: cleanedParty, nextSupplies: baseSupplies, nextCaravan });
       }
       return;
     }
@@ -380,7 +495,7 @@ export default function RoguelikeExpeditionManager() {
       setDraftSkills(shuffledSkills);
       setPhase('SKILL_DRAFT');
     } else {
-      advanceMapLayerOrChapter({ nextParty: cleanedParty, nextSupplies: baseSupplies });
+      advanceMapLayerOrChapter({ nextParty: cleanedParty, nextSupplies: baseSupplies, nextCaravan });
     }
   };
 
@@ -405,42 +520,112 @@ export default function RoguelikeExpeditionManager() {
     advanceMapLayerOrChapter({ nextParty });
   };
 
-  const handleAltarAction = (mode: 'HEAL' | 'CALM' | 'SUPPLY') => {
+  const handleUpgradeCampBuilding = (buildingId: CampBuildingId) => {
+    const res = upgradeCampBuilding(caravan, buildingId);
+    if (res.events.length === 0) return;
     combatAudio.playShieldBlessing();
-    if (mode === 'SUPPLY') {
-      const nextSupplies = [...supplies];
-      while (nextSupplies.length < MAX_SUPPLIES && nextSupplies.length - supplies.length < 2) {
-        nextSupplies.push(ALL_SUPPLIES[Math.floor(Math.random() * ALL_SUPPLIES.length)]);
-      }
-      setSupplies(nextSupplies);
-      advanceMapLayerOrChapter({ nextSupplies });
-      return;
+    setCaravan(res.caravan);
+    setCampFeedback(locale === 'zh' ? res.messageZh || null : res.messageEn || null);
+  };
+
+  const handleAdvanceEra = () => {
+    const res = advanceTabernacleEra(caravan, chapter);
+    if (res.events.length === 0) return;
+    combatAudio.playHolyFire();
+    setCaravan(res.caravan);
+    if (res.grantedExtraMaxHp) {
+      const hpBoost = res.grantedExtraMaxHp;
+      setParty((prev) =>
+        prev.map((h) => ({ ...h, maxHp: h.maxHp + hpBoost, hp: h.hp > 0 ? h.hp + hpBoost : h.hp }))
+      );
+      setReserveParty((prev) =>
+        prev.map((h) => ({ ...h, maxHp: h.maxHp + hpBoost, hp: h.hp > 0 ? h.hp + hpBoost : h.hp }))
+      );
     }
-    const healRatio = meta.selectedAscension >= 4 ? 0.25 : 0.4;
-    const nextParty = party.map((p) => {
-      if (p.hp <= 0) return p;
-      return mode === 'HEAL'
-        ? { ...p, hp: Math.min(p.maxHp, p.hp + Math.round(p.maxHp * healRatio)) }
-        : { ...p, stress: Math.max(0, p.stress - 45), state: 'NORMAL' as const, afflictionName: undefined };
-    });
+    setCampFeedback(locale === 'zh' ? res.messageZh || null : res.messageEn || null);
+  };
+
+  const handleBuyCampRations = () => {
+    const res = buyCampRations(caravan);
+    if (!res.messageZh) return;
+    combatAudio.playShieldBlessing();
+    setCaravan(res.caravan);
+    setCampFeedback(locale === 'zh' ? res.messageZh || null : res.messageEn || null);
+  };
+
+  const handleRecruitAuxiliary = (auxId: AuxiliaryTroopId) => {
+    const res = recruitOrUpgradeAuxiliary(caravan, auxId);
+    if (res.events.length === 0) return;
+    combatAudio.playHolyFire();
+    setCaravan(res.caravan);
+    setCampFeedback(locale === 'zh' ? res.messageZh || null : res.messageEn || null);
+  };
+
+  const handleAssignDuty = (heroId: string, buildingId: CampBuildingId) => {
+    const dutyRng = createSeededRng(`${runSeed}-C${chapter}-L${currentLayer}-AP${caravan.campActionPointsLeft}-${heroId}`);
+    const res = assignStewardDuty(caravan, heroId, buildingId, supplies, dutyRng);
+    if (res.events.length === 0) return;
+    combatAudio.playShieldBlessing();
+    setCaravan(res.caravan);
+    if (res.supplies) setSupplies(res.supplies);
+    setCampFeedback(locale === 'zh' ? res.messageZh || null : res.messageEn || null);
+  };
+
+  const handleSwapRoster = (activeHeroId: string, reserveHeroId: string) => {
+    const outHero = party.find((p) => p.id === activeHeroId);
+    const inHero = reserveParty.find((r) => r.id === reserveHeroId);
+    if (!outHero || !inHero) return;
+    combatAudio.playShieldBlessing();
+    const nextParty = party.map((p) => (p.id === activeHeroId ? { ...inHero, position: outHero.position } : p));
+    const nextReserve = reserveParty.map((r) => (r.id === reserveHeroId ? outHero : r));
+    const nextRoster = nextParty.map((p) => p.id);
     setParty(nextParty);
-    advanceMapLayerOrChapter({ nextParty });
+    setReserveParty(nextReserve);
+    setSelectedRoster(nextRoster);
+    setCampFeedback(
+      locale === 'zh'
+        ? `换防完毕：${inHero.name} 列入前锋战阵，${outHero.name} 退守会幕休整`
+        : `Rotated: ${inHero.name} deployed to frontline; ${outHero.name} rests in camp`
+    );
+  };
+
+  const handleSabbathHeal = () => {
+    combatAudio.playShieldBlessing();
+    const baseRatio = meta.selectedAscension >= 4 ? 0.25 : 0.4;
+    const bonusRatio = caravan.activeLaws.includes('LAW_JUBILEE_RELEASE') ? 0.15 : 0;
+    const healRatio = baseRatio + bonusRatio;
+    const healUnit = (p: Combatant) =>
+      p.hp <= 0 ? p : { ...p, hp: Math.min(p.maxHp, p.hp + Math.round(p.maxHp * healRatio)) };
+    setParty((prev) => prev.map(healUnit));
+    setReserveParty((prev) => prev.map(healUnit));
+    setCampFeedback(
+      locale === 'zh'
+        ? `膏油疗伤完毕：全营恢复 ${Math.round(healRatio * 100)}% 最大生命`
+        : `Anointed healing: +${Math.round(healRatio * 100)}% Max HP`
+    );
+  };
+
+  const handleSabbathCalm = () => {
+    combatAudio.playShieldBlessing();
+    const calmUnit = (p: Combatant) =>
+      p.hp <= 0 ? p : { ...p, stress: Math.max(0, p.stress - 45), state: 'NORMAL' as const, afflictionName: undefined };
+    setParty((prev) => prev.map(calmUnit));
+    setReserveParty((prev) => prev.map(calmUnit));
+    setCampFeedback(locale === 'zh' ? '晚祭祷告完毕：全军压力 -45' : 'Evening incense complete: -45 Stress');
   };
 
   const handleUpgradeHeroSkill = (heroId: string, skillId: string) => {
     combatAudio.playHolyFire();
-    const nextParty = party.map((h) => {
-      if (h.id !== heroId) return h;
-      return {
-        ...h,
-        skills: h.skills.map((s) => (s.id === skillId ? upgradeSkill(s) : s)),
-      };
-    });
-    setParty(nextParty);
-    advanceMapLayerOrChapter({ nextParty });
+    setParty((prev) =>
+      prev.map((h) =>
+        h.id !== heroId ? h : { ...h, skills: h.skills.map((s) => (s.id === skillId ? upgradeSkill(s) : s)) }
+      )
+    );
+    setCampFeedback(locale === 'zh' ? '祭坛神术淬炼完成：技能升阶 +1！' : 'Sanctuary Rite refined to +1!');
   };
 
-  const handleCombatDefeat = () => {
+  const handleCampaignDefeat = (reason: 'COMBAT' | 'HOST_COLLAPSED' = 'COMBAT') => {
+    setDefeatReason(reason);
     clearActiveRun();
     setSavedRun(null);
     const earned = Math.max(10, (chapter - 1) * 20 + (currentLayer - 1) * 5);
@@ -450,6 +635,33 @@ export default function RoguelikeExpeditionManager() {
       starShards: meta.starShards + earned,
     });
     setPhase('CAMPAIGN_DEFEAT');
+  };
+
+  const handleSelectLaw = (law: LawDefinition) => {
+    combatAudio.playHolyFire();
+    const res = enactWildernessLaw(caravan, law.id);
+    setCaravan(res.caravan);
+    setLawChoices(null);
+    setMarchBanner(locale === 'zh' ? res.messageZh || null : res.messageEn || null);
+    if (res.events.some((e) => e.type === 'REBELLION_TRIGGERED') || res.caravan.rebellionPending) {
+      setActiveNode(null);
+      setPhase('KORAH_REBELLION');
+      return;
+    }
+    advanceMapLayerOrChapter({ nextCaravan: res.caravan });
+  };
+
+  const handleResolveRebellion = (choice: 'PURGE' | 'APPEASE') => {
+    combatAudio.playHolyFire();
+    const res = quellKorahRebellion(caravan, choice);
+    setCaravan(res.caravan);
+    setMarchBanner(locale === 'zh' ? res.messageZh || null : res.messageEn || null);
+    if (activeNode) {
+      const nodeRng = createSeededRng(`${runSeed}-C${chapter}-L${currentLayer}-${activeNode.id}`);
+      openNodeAfterMarch(activeNode, res.caravan, nodeRng);
+    } else {
+      advanceMapLayerOrChapter({ nextCaravan: res.caravan });
+    }
   };
 
   const handleDecreeAction = (opt: DecreeEvent['options'][number]) => {
@@ -492,7 +704,15 @@ export default function RoguelikeExpeditionManager() {
         setEquippedRelics(nextRelics);
       }
     }
-    advanceMapLayerOrChapter({ nextParty, nextRelics });
+
+    const nextCaravan = normalizeCaravanState({
+      ...caravan,
+      hope: Math.max(0, Math.min(100, caravan.hope + (opt.stressDelta < 0 ? 5 : 0))),
+      murmuring: Math.max(0, Math.min(100, caravan.murmuring + (opt.stressDelta > 0 ? 8 : -5))),
+      templeGold: caravan.templeGold + (opt.atkBonus ? 20 : 10),
+    });
+    setCaravan(nextCaravan);
+    advanceMapLayerOrChapter({ nextParty, nextRelics, nextCaravan });
   };
 
   if (phase === 'SANCTUARY_SETUP') {
@@ -618,12 +838,26 @@ export default function RoguelikeExpeditionManager() {
                                 </span>
                               ))}
                             </div>
-                            <span className="px-3 py-1 rounded-full bg-amber-950/60 border border-amber-700/50 text-xs text-amber-300 flex items-center gap-1">
-                              <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-                              {locale === 'zh'
-                                ? `圣物 ${record.relicCount} 件`
-                                : `${record.relicCount} Relics`}
-                            </span>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {typeof record.followersSaved === 'number' && (
+                                <span className="px-2.5 py-1 rounded-full bg-emerald-950/60 border border-emerald-700/50 text-xs text-emerald-300">
+                                  {locale === 'zh'
+                                    ? `率 ${record.followersSaved} 户遗民入迦南`
+                                    : `${record.followersSaved} Followers`}
+                                </span>
+                              )}
+                              {record.eraReached && (
+                                <span className="px-2.5 py-1 rounded-full bg-sky-950/60 border border-sky-700/50 text-xs text-sky-300">
+                                  {locale === 'zh' ? `纪元 ${record.eraReached}` : `Era ${record.eraReached}`}
+                                </span>
+                              )}
+                              <span className="px-3 py-1 rounded-full bg-amber-950/60 border border-amber-700/50 text-xs text-amber-300 flex items-center gap-1">
+                                <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+                                {locale === 'zh'
+                                  ? `圣物 ${record.relicCount} 件`
+                                  : `${record.relicCount} Relics`}
+                              </span>
+                            </div>
                           </div>
                         </div>
                       );
@@ -997,13 +1231,15 @@ export default function RoguelikeExpeditionManager() {
       <TacticalCombatStage
         encounterTitle={`[Ch.${chapter}] ${nodeText.title}`}
         chapter={chapter}
+        isRedSeaEncounter={chapter === 1 && activeNode.type === 'BOSS'}
         initialParty={party}
         initialEnemies={currentEnemies}
         equippedRelics={equippedRelics}
         initialSupplies={supplies}
         ascensionLevel={meta.selectedAscension}
+        runModifiers={computeCombatRunModifiers(caravan)}
         onVictory={handleCombatVictory}
-        onDefeatRestart={handleCombatDefeat}
+        onDefeatRestart={() => handleCampaignDefeat('COMBAT')}
       />
     );
   }
@@ -1012,7 +1248,7 @@ export default function RoguelikeExpeditionManager() {
   const decreeText = getDecreeText(activeDecree, locale);
 
   return (
-    <div className="min-h-screen bg-[#0c0907] text-stone-200 font-serif flex flex-col justify-between p-6 select-none relative overflow-hidden">
+    <div className="min-h-screen bg-[#0c0907] text-stone-200 font-serif flex flex-col justify-between p-6 pb-20 select-none relative overflow-hidden">
       <div
         className="absolute inset-0 pointer-events-none"
         style={{
@@ -1021,63 +1257,73 @@ export default function RoguelikeExpeditionManager() {
         }}
       />
 
-      <header className="relative z-10 max-w-5xl w-full mx-auto bg-stone-950/85 border border-amber-900/50 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-4 shadow-2xl">
-        <div className="flex items-center gap-3">
-          <Compass className="w-5 h-5 text-amber-400" />
-          <div>
-            <div className="text-sm font-bold text-amber-300 tracking-wider">
-              {chapterText.name}
-            </div>
-            <div className="text-xs text-stone-400">
-              {t.layerProgress}：{currentLayer} / 6 · {t.plagueLevel} {meta.selectedAscension}
+      <div className="relative z-20 space-y-2.5">
+        <header className="max-w-6xl w-full mx-auto bg-stone-950/85 border border-amber-900/50 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-4 shadow-2xl">
+          <div className="flex items-center gap-3">
+            <Compass className="w-5 h-5 text-amber-400" />
+            <div>
+              <div className="text-sm font-bold text-amber-300 tracking-wider">
+                {chapterText.name}
+              </div>
+              <div className="text-xs text-stone-400">
+                {t.layerProgress}：{currentLayer} / 6 · {t.plagueLevel} {meta.selectedAscension}
+              </div>
             </div>
           </div>
-        </div>
 
-        <div className="flex items-center gap-3">
-          {party.map((hero) => (
-            <div key={hero.id} className="text-xs bg-stone-900/90 border border-stone-800 px-3 py-1.5 rounded-lg">
-              <div className="font-bold text-stone-200">
-                {getHeroText({ ...hero, roleDesc: '', unlockCost: 0, baseHp: hero.maxHp, baseAtk: hero.atk, preferredPos: hero.position }, locale).name}
+          <div className="flex items-center gap-3">
+            {party.map((hero) => (
+              <div key={hero.id} className="text-xs bg-stone-900/90 border border-stone-800 px-3 py-1.5 rounded-lg">
+                <div className="font-bold text-stone-200">
+                  {getHeroText({ ...hero, roleDesc: '', unlockCost: 0, baseHp: hero.maxHp, baseAtk: hero.atk, preferredPos: hero.position }, locale).name}
+                </div>
+                <div className="flex items-center gap-2 mt-0.5 text-[11px]">
+                  <span className="text-red-400 flex items-center gap-0.5">
+                    <Heart className="w-3 h-3" /> {hero.hp}/{hero.maxHp}
+                  </span>
+                  <span className="text-purple-400 flex items-center gap-0.5">
+                    <Skull className="w-3 h-3" /> {hero.stress}%
+                  </span>
+                </div>
               </div>
-              <div className="flex items-center gap-2 mt-0.5 text-[11px]">
-                <span className="text-red-400 flex items-center gap-0.5">
-                  <Heart className="w-3 h-3" /> {hero.hp}/{hero.maxHp}
-                </span>
-                <span className="text-purple-400 flex items-center gap-0.5">
-                  <Skull className="w-3 h-3" /> {hero.stress}%
-                </span>
-              </div>
-            </div>
-          ))}
-        </div>
+            ))}
+          </div>
 
-        <div className="flex items-center gap-2 flex-wrap">
-          {supplies.map((sup, idx) => (
-            <span
-              key={`${sup.id}-${idx}`}
-              title={locale === 'zh' ? sup.description : sup.descriptionEn}
-              className="px-2.5 py-1 rounded-full bg-emerald-950/70 border border-emerald-600/50 text-emerald-300 text-xs flex items-center gap-1 cursor-help"
-            >
-              <FlaskConical className="w-3 h-3" /> {locale === 'zh' ? sup.name : sup.nameEn}
-            </span>
-          ))}
-          {equippedRelics.map((r) => {
-            const rText = getRelicText(r, locale);
-            return (
+          <div className="flex items-center gap-2 flex-wrap">
+            {supplies.map((sup, idx) => (
               <span
-                key={r.id}
-                title={rText.description}
-                className="px-2.5 py-1 rounded-full bg-amber-950/70 border border-amber-600/50 text-amber-300 text-xs flex items-center gap-1 cursor-help"
+                key={`${sup.id}-${idx}`}
+                title={locale === 'zh' ? sup.description : sup.descriptionEn}
+                className="px-2.5 py-1 rounded-full bg-emerald-950/70 border border-emerald-600/50 text-emerald-300 text-xs flex items-center gap-1 cursor-help"
               >
-                <Sparkles className="w-3 h-3" /> {rText.name}
+                <FlaskConical className="w-3 h-3" /> {locale === 'zh' ? sup.name : sup.nameEn}
               </span>
-            );
-          })}
-        </div>
-      </header>
+            ))}
+            {equippedRelics.map((r) => {
+              const rText = getRelicText(r, locale);
+              return (
+                <span
+                  key={r.id}
+                  title={rText.description}
+                  className="px-2.5 py-1 rounded-full bg-amber-950/70 border border-amber-600/50 text-amber-300 text-xs flex items-center gap-1 cursor-help"
+                >
+                  <Sparkles className="w-3 h-3" /> {rText.name}
+                </span>
+              );
+            })}
+          </div>
+        </header>
 
-      <main className="relative z-10 max-w-4xl w-full mx-auto my-6 flex-1 flex flex-col justify-center">
+        <CaravanStatusStrip caravan={caravan} locale={locale} />
+
+        {marchBanner && (
+          <div className="max-w-6xl w-full mx-auto px-4 py-1.5 rounded-full bg-amber-950/85 border border-amber-500/60 text-amber-200 text-xs text-center font-bold shadow-lg">
+            {marchBanner}
+          </div>
+        )}
+      </div>
+
+      <main className="relative z-10 max-w-5xl w-full mx-auto my-6 flex-1 flex flex-col justify-center">
         {phase === 'MAP' && (
           <div className="space-y-4">
             <div className="text-center space-y-1">
@@ -1206,89 +1452,43 @@ export default function RoguelikeExpeditionManager() {
         )}
 
         {phase === 'ALTAR' && (
-          <div className="max-w-3xl mx-auto bg-stone-950/90 border border-amber-800/50 p-8 rounded-2xl text-center space-y-6 shadow-2xl">
-            <Flame className="w-10 h-10 text-sky-400 mx-auto animate-pulse" />
-            <h2 className="text-2xl font-bold text-stone-100">{t.altarTitle}</h2>
+          <TabernacleCampStage
+            chapter={chapter}
+            caravan={caravan}
+            party={party}
+            reserveParty={reserveParty}
+            suppliesCount={supplies.length}
+            ascensionLevel={meta.selectedAscension}
+            locale={locale}
+            lastFeedback={campFeedback}
+            onUpgradeBuilding={handleUpgradeCampBuilding}
+            onAdvanceEra={handleAdvanceEra}
+            onBuyRations={handleBuyCampRations}
+            onRecruitAuxiliary={handleRecruitAuxiliary}
+            onAssignDuty={handleAssignDuty}
+            onSwapRoster={handleSwapRoster}
+            onSabbathHeal={handleSabbathHeal}
+            onSabbathCalm={handleSabbathCalm}
+            onUpgradeSkill={handleUpgradeHeroSkill}
+            onLeaveCamp={() => advanceMapLayerOrChapter()}
+          />
+        )}
 
-            {!altarUpgradeMode ? (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                <button
-                  onClick={() => handleAltarAction('HEAL')}
-                  className="p-4 rounded-xl border border-red-800/60 bg-red-950/20 hover:bg-red-900/30 text-left space-y-1 cursor-pointer"
-                >
-                  <div className="font-bold text-red-300 text-sm">{t.altarHealTitle}</div>
-                  <div className="text-xs text-stone-400">
-                    +{meta.selectedAscension >= 4 ? '25%' : '40%'} Max HP
-                  </div>
-                </button>
-                <button
-                  onClick={() => handleAltarAction('CALM')}
-                  className="p-4 rounded-xl border border-purple-800/60 bg-purple-950/20 hover:bg-purple-900/30 text-left space-y-1 cursor-pointer"
-                >
-                  <div className="font-bold text-purple-300 text-sm">{t.altarCalmTitle}</div>
-                  <div className="text-xs text-stone-400">-45 Stress & Cleanse</div>
-                </button>
-                <button
-                  onClick={() => setAltarUpgradeMode(true)}
-                  className="p-4 rounded-xl border border-amber-600/70 bg-amber-950/30 hover:bg-amber-900/40 text-left space-y-1 cursor-pointer"
-                >
-                  <div className="font-bold text-amber-300 text-sm flex items-center gap-1">
-                    <ArrowUpCircle className="w-4 h-4" /> {t.altarUpgradeTitle}
-                  </div>
-                  <div className="text-xs text-stone-400">Upgrade Any Skill</div>
-                </button>
-                <button
-                  disabled={supplies.length >= MAX_SUPPLIES}
-                  onClick={() => handleAltarAction('SUPPLY')}
-                  className="p-4 rounded-xl border border-emerald-700/60 bg-emerald-950/20 hover:bg-emerald-900/30 disabled:opacity-40 text-left space-y-1 cursor-pointer disabled:cursor-not-allowed"
-                >
-                  <div className="font-bold text-emerald-300 text-sm flex items-center gap-1">
-                    <FlaskConical className="w-4 h-4" /> {locale === 'zh' ? '战备补给' : 'Provisioning'}
-                  </div>
-                  <div className="text-xs text-stone-400">
-                    {supplies.length >= MAX_SUPPLIES
-                      ? locale === 'zh'
-                        ? '物资已满 (3/3)'
-                        : 'Supplies Full (3/3)'
-                      : locale === 'zh'
-                      ? '补充至多 2 份圣殿物资'
-                      : '+2 Supplies (Max 3)'}
-                  </div>
-                </button>
-              </div>
-            ) : (
-              <div className="space-y-4 text-left">
-                <div className="flex justify-between items-center">
-                  <span className="text-sm font-bold text-amber-300">{t.altarUpgradeTitle}</span>
-                  <button onClick={() => setAltarUpgradeMode(false)} className="text-xs text-stone-400 underline cursor-pointer">
-                    ← Back
-                  </button>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-h-72 overflow-y-auto pr-1">
-                  {party.flatMap((hero) =>
-                    hero.skills
-                      .filter((s) => s.level === 0)
-                      .map((sk) => {
-                        const skText = getSkillText(sk, locale);
-                        return (
-                          <button
-                            key={sk.id}
-                            onClick={() => handleUpgradeHeroSkill(hero.id, sk.id)}
-                            className="p-3 rounded-xl border border-stone-700 bg-stone-900/90 hover:border-amber-400 text-left space-y-1 cursor-pointer"
-                          >
-                            <div className="flex justify-between text-xs">
-                              <span className="text-amber-400 font-bold">{hero.name} · {skText.name}</span>
-                              <span className="text-emerald-400">→ +1</span>
-                            </div>
-                            <p className="text-[11px] text-stone-400 line-clamp-2">{skText.description}</p>
-                          </button>
-                        );
-                      })
-                  )}
-                </div>
-              </div>
-            )}
-          </div>
+        {phase === 'LAW_COUNCIL' && lawChoices && (
+          <WildernessLawCouncilCard
+            choices={lawChoices}
+            enactedCount={caravan.activeLaws.length}
+            locale={locale}
+            onSelectLaw={handleSelectLaw}
+          />
+        )}
+
+        {phase === 'KORAH_REBELLION' && (
+          <KorahRebellionCard
+            murmuring={caravan.murmuring}
+            locale={locale}
+            onResolve={handleResolveRebellion}
+          />
         )}
 
         {phase === 'DECREE' && (
@@ -1318,8 +1518,21 @@ export default function RoguelikeExpeditionManager() {
             <Trophy className="w-12 h-12 text-amber-400 mx-auto" />
             <h2 className="text-3xl font-bold text-amber-300">{t.victoryTitle}</h2>
             <p className="text-sm text-stone-300 leading-relaxed">
-              十灾试炼（Lv.{meta.selectedAscension}）已征服，获得永久星辰残页并解锁更高难度挑战！
+              {locale === 'zh'
+                ? `十灾试炼（Lv.${meta.selectedAscension}）已征服！率 ${caravan.followers} 户遗民踏入应许之地，获得 +${earnedVictoryShards} 星辰残页并镌刻历代碑文。`
+                : `Ten Plagues Lv.${meta.selectedAscension} conquered! Led ${caravan.followers} followers into the Promised Land (+${earnedVictoryShards} Star Shards).`}
             </p>
+            <div className="flex flex-wrap justify-center gap-2 text-xs">
+              <span className="px-3 py-1 rounded-full bg-amber-950/70 border border-amber-600/60 text-amber-300">
+                {locale === 'zh' ? `遗民 ${caravan.followers} 户` : `${caravan.followers} Followers`}
+              </span>
+              <span className="px-3 py-1 rounded-full bg-stone-900 border border-stone-700 text-stone-300">
+                {locale === 'zh' ? `圣约纪元 ${caravan.era}` : `Era ${caravan.era}`}
+              </span>
+              <span className="px-3 py-1 rounded-full bg-stone-900 border border-stone-700 text-stone-300">
+                {locale === 'zh' ? `法典 ${caravan.activeLaws.length} 律` : `${caravan.activeLaws.length} Laws`}
+              </span>
+            </div>
             <button
               onClick={() => setPhase('SANCTUARY_SETUP')}
               className="inline-flex items-center gap-2 px-8 py-3 bg-amber-500 hover:bg-amber-400 text-stone-950 font-bold text-sm rounded-full shadow-lg transition cursor-pointer"
@@ -1333,7 +1546,13 @@ export default function RoguelikeExpeditionManager() {
           <div className="max-w-xl mx-auto bg-stone-950/95 border-2 border-red-700/70 p-10 rounded-2xl text-center space-y-5 shadow-2xl">
             <Skull className="w-12 h-12 text-red-400 mx-auto" />
             <h2 className="text-3xl font-bold text-red-300">{t.defeatTitle}</h2>
-            <p className="text-sm text-stone-300 leading-relaxed">{t.defeatDesc}</p>
+            <p className="text-sm text-stone-300 leading-relaxed">
+              {defeatReason === 'HOST_COLLAPSED'
+                ? locale === 'zh'
+                  ? '全营饥渴耗尽、同行遗民散尽于茫茫旷野，应许之路被迫中断，已回收残存星辰碎屑。'
+                  : 'The host collapsed in the wilderness sands. Salvaged Star Shards have been returned to Sanctuary.'
+                : t.defeatDesc}
+            </p>
             <div className="flex flex-wrap items-center justify-center gap-3 text-xs">
               <span className="px-3 py-1 rounded-full bg-stone-900 border border-stone-700 text-stone-300">
                 {CHAPTER_METADATA[chapter].name} · {t.layerProgress} {currentLayer}/6

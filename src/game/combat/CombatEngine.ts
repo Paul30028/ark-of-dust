@@ -1,4 +1,4 @@
-import { Combatant, Skill, RelicDefinition, CombatLogEntry, StatusEffect, StatusType } from './types';
+import { Combatant, Skill, RelicDefinition, CombatLogEntry, StatusEffect, StatusType, CombatRunModifiers, AuxiliaryTroopId } from './types';
 import { SupplyDefinition } from './supplies';
 
 export type ArkMiracleType = 'CLOUD_SHIELD' | 'SINAI_THUNDER' | 'MOSES_STAFF';
@@ -21,6 +21,8 @@ export interface CombatSnapshot {
   enemies: Combatant[];
   equippedRelics: RelicDefinition[];
   equippedSupplies: SupplyDefinition[];
+  auxiliary: { id: AuxiliaryTroopId; tier: number } | null;
+  atkBonusFlat: number;
   logs: CombatLogEntry[];
   metrics: CombatMetrics;
   result: 'ONGOING' | 'VICTORY' | 'DEFEAT';
@@ -28,28 +30,33 @@ export interface CombatSnapshot {
 
 export class CombatEngine {
   public state: CombatSnapshot;
+  private runModifiers?: CombatRunModifiers;
 
   constructor(
     party: Combatant[],
     enemies: Combatant[],
     relics: RelicDefinition[],
     ascensionLevel: number = 0,
-    supplies: SupplyDefinition[] = []
+    supplies: SupplyDefinition[] = [],
+    runModifiers?: CombatRunModifiers
   ) {
+    this.runModifiers = runModifiers;
     const hasBuddingRod = relics.some((r) => r.id === 'RELIC_BUDDING_ROD');
     const hasJordanStones = relics.some((r) => r.id === 'RELIC_JORDAN_STONES');
+    const maxFaith = hasBuddingRod ? 120 : 100;
     const normParty = JSON.parse(JSON.stringify(party)) as Combatant[];
     normParty.sort((a, b) => a.position - b.position).forEach((p, idx) => (p.position = idx + 1));
 
     const normEnemies = JSON.parse(JSON.stringify(enemies)) as Combatant[];
     normEnemies.sort((a, b) => a.position - b.position).forEach((e, idx) => (e.position = idx + 1));
 
-    const startFaith = ascensionLevel >= 3 ? 25 : 35;
+    const baseFaith = ascensionLevel >= 3 ? 25 : 35;
+    const startFaith = Math.max(5, Math.min(maxFaith, baseFaith + (runModifiers?.startFaithDelta || 0)));
 
     this.state = {
       turn: 1,
       faith: startFaith,
-      maxFaith: hasBuddingRod ? 120 : 100,
+      maxFaith,
       skillCounter: 0,
       canReposition: true,
       freeRepositionAvailable: hasJordanStones,
@@ -58,6 +65,8 @@ export class CombatEngine {
       enemies: normEnemies,
       equippedRelics: relics,
       equippedSupplies: [...supplies],
+      auxiliary: runModifiers?.auxiliary ?? null,
+      atkBonusFlat: runModifiers?.atkBonusFlat || 0,
       logs: [
         {
           id: 'INIT',
@@ -78,6 +87,30 @@ export class CombatEngine {
         if (p.hp > 0) this.applyStress(p, 8);
       });
       this.addLog('【六灾词缀：冰雹烈火】开局阴霾笼罩，我方全员灵魂压力 +8！', 'CRISIS');
+    }
+
+    if (runModifiers) {
+      if (runModifiers.starvingPenalty) {
+        this.state.party.forEach((p) => {
+          if (p.hp > 0) this.applyStress(p, 12);
+        });
+        this.addLog('【饥渴行军】断粮疲惫拖累前锋，我方全员开局灵魂压力 +12！', 'CRISIS');
+      }
+      if (runModifiers.startStressDelta) {
+        this.state.party.forEach((p) => {
+          if (p.hp > 0) this.applyStress(p, runModifiers.startStressDelta!);
+        });
+      }
+      if (runModifiers.startShieldAll > 0) {
+        this.state.party.forEach((p) => {
+          if (p.hp > 0) this.grantShield(p, runModifiers.startShieldAll);
+        });
+        this.addLog(`【会幕工坊 & 军律庇佑】全队开局获得 +${runModifiers.startShieldAll} 点圣盾！`, 'SYNERGY');
+      }
+      if (runModifiers.eraSiegeAura) {
+        this.addLog('【纪元 III · 约柜攻城号角】全军攻击额外 +2、护盾强化！', 'MIRACLE');
+      }
+      this.triggerAuxiliarySupport('TURN_START');
     }
 
     if (this.hasRelic('RELIC_GIDEON_TORCH')) {
@@ -316,6 +349,51 @@ export class CombatEngine {
     }
   }
 
+  private triggerAuxiliarySupport(phase: 'TURN_START' | 'TURN_END') {
+    const aux = this.state.auxiliary;
+    if (!aux) return;
+    const tier = Math.max(1, aux.tier);
+
+    if (phase === 'TURN_START') {
+      if (aux.id === 'AUX_LEVITE_TRUMPETERS') {
+        const faithGain = 3 + tier * 2;
+        const stressCalm = 2 + tier * 2;
+        this.state.faith = Math.min(this.state.maxFaith, this.state.faith + faithGain);
+        this.state.party.forEach((p) => {
+          if (p.hp > 0) this.applyStress(p, -stressCalm);
+        });
+        this.addLog(
+          `【随军辅兵：利未圣咏号手 T${tier}】银号响彻战阵！信力 +${faithGain}，全队压力 -${stressCalm}！`,
+          'SYNERGY'
+        );
+      } else if (aux.id === 'AUX_JUDAH_SPEARMEN') {
+        const shieldAmt = 5 + tier * 4;
+        this.state.party.forEach((p) => {
+          if (p.hp > 0 && p.position <= 2) this.grantShield(p, shieldAmt);
+        });
+        this.addLog(
+          `【随军辅兵：犹大青铜盾卫 T${tier}】列盾护阵！前排 1–2 号位获得 +${shieldAmt} 圣盾！`,
+          'SYNERGY'
+        );
+      }
+      return;
+    }
+
+    if (aux.id === 'AUX_BENJAMIN_SLINGERS') {
+      const frontEnemy = [...this.state.enemies]
+        .sort((a, b) => a.position - b.position)
+        .find((e) => e.hp > 0);
+      if (!frontEnemy) return;
+      frontEnemy.statuses = frontEnemy.statuses.filter((s) => s.type !== 'SHIELD');
+      const dmg = 8 + tier * 6;
+      this.applyDamage(frontEnemy, dmg, true);
+      this.addLog(
+        `【随军辅兵：便雅悯投石小队 T${tier}】回合末破盾齐射！击碎 ${frontEnemy.name} 护盾并造成 ${dmg} 点穿刺伤害！`,
+        'SYNERGY'
+      );
+    }
+  }
+
   private getStatusStacks(unit: Combatant, type: StatusType): number {
     return unit.statuses
       .filter((s) => s.type === type)
@@ -357,13 +435,19 @@ export class CombatEngine {
     const wasAlive = target.hp > 0;
     target.hp = Math.max(0, target.hp - dmg);
 
-    // 击杀触发【米利暗的得胜手鼓】
-    if (!target.isPlayer && wasAlive && target.hp === 0 && this.hasRelic('RELIC_MIRIAM_TIMBREL')) {
-      this.state.party.forEach((p) => {
-        if (p.hp > 0) p.stress = Math.max(0, p.stress - 15);
-      });
-      this.state.faith = Math.min(this.state.maxFaith, this.state.faith + 12);
-      this.addLog(`【圣物：米利暗手鼓】击溃 ${target.name}！全队压力 -15，信力 +12！`, 'SYNERGY');
+    // 击杀触发【米利暗的得胜手鼓】与律法【拿细耳苦修誓约】
+    if (!target.isPlayer && wasAlive && target.hp === 0) {
+      if (this.hasRelic('RELIC_MIRIAM_TIMBREL')) {
+        this.state.party.forEach((p) => {
+          if (p.hp > 0) p.stress = Math.max(0, p.stress - 15);
+        });
+        this.state.faith = Math.min(this.state.maxFaith, this.state.faith + 12);
+        this.addLog(`【圣物：米利暗手鼓】击溃 ${target.name}！全队压力 -15，信力 +12！`, 'SYNERGY');
+      }
+      if (this.runModifiers?.killFaithBonus) {
+        this.state.faith = Math.min(this.state.maxFaith, this.state.faith + this.runModifiers.killFaithBonus);
+        this.addLog(`【军律回响】斩敌凝聚信力 +${this.runModifiers.killFaithBonus}！`, 'SYNERGY');
+      }
     }
   }
 
@@ -437,6 +521,7 @@ export class CombatEngine {
     if (skill.id === 'SK_HEBRON_FURY') actor.hp = Math.max(1, actor.hp - 8);
     if (skill.id === 'SK_SAMSON_PILLAR_COLLAPSE') actor.hp = Math.max(1, actor.hp - 20);
 
+    const effectiveAtk = actor.atk + (this.runModifiers?.atkBonusFlat || 0);
     const lowHpBonus =
       this.hasRelic('RELIC_SCARLET_CORD') && actor.hp / actor.maxHp < 0.35 ? 0.4 : 0;
     const blessingStacks = this.getStatusStacks(actor, 'BLESSING');
@@ -449,7 +534,7 @@ export class CombatEngine {
       if (skill.id === 'SK_GIANT_SLAYER' && target.statuses.length > 0) {
         mult += 0.5;
       }
-      const dmg = Math.round(actor.atk * mult);
+      const dmg = Math.round(effectiveAtk * mult);
       this.applyDamage(target, dmg);
       this.addLog(`${actor.name} 施展【${skill.name}】，对 ${target.name} 造成 ${dmg} 点伤害！`);
 
@@ -517,7 +602,7 @@ export class CombatEngine {
           e.statuses = e.statuses.filter((s) => s.type !== 'SHIELD');
         }
         if (skill.damageMultiplier) {
-          const dmg = Math.round(actor.atk * (skill.damageMultiplier + lowHpBonus) * blessingMult);
+          const dmg = Math.round(effectiveAtk * (skill.damageMultiplier + lowHpBonus) * blessingMult);
           this.applyDamage(e, dmg);
           if (hadBurn && this.hasRelic('RELIC_CARMEL_ALTAR')) {
             carmelProcced = true;
@@ -656,6 +741,10 @@ export class CombatEngine {
   public endPlayerTurn(): CombatSnapshot {
     if (this.state.result !== 'ONGOING') return this.state;
 
+    this.triggerAuxiliarySupport('TURN_END');
+    this.checkBattleEnd();
+    if (this.state.result !== 'ONGOING') return { ...this.state };
+
     const orderedEnemies = [...this.state.enemies].sort((a, b) => a.position - b.position);
 
     orderedEnemies.forEach((enemy) => {
@@ -721,6 +810,7 @@ export class CombatEngine {
     this.state.actedHeroIds = [];
     this.state.faith = Math.min(this.state.maxFaith, this.state.faith + 10);
     this.triggerRelicSynergies('ON_TURN_START');
+    this.triggerAuxiliarySupport('TURN_START');
     this.checkBattleEnd();
     return { ...this.state };
   }

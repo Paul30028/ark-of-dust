@@ -3,7 +3,8 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { CombatEngine, CombatSnapshot, CombatMetrics, ArkMiracleType } from '@/game/combat/CombatEngine';
-import { Combatant, Skill, RelicDefinition } from '@/game/combat/types';
+import { Combatant, Skill, RelicDefinition, CombatRunModifiers } from '@/game/combat/types';
+import { AUXILIARY_TROOP_DEFS } from '@/game/run/caravan';
 import { SupplyDefinition } from '@/game/combat/supplies';
 import { UnitArtwork } from './UnitArtwork';
 import { SkillEmblem, RelicEmblem } from './CardAndRelicEmblems';
@@ -43,11 +44,13 @@ interface VisualEffect {
 interface TacticalCombatStageProps {
   encounterTitle: string;
   chapter?: 1 | 2 | 3;
+  isRedSeaEncounter?: boolean;
   initialParty: Combatant[];
   initialEnemies: Combatant[];
   equippedRelics: RelicDefinition[];
   initialSupplies?: SupplyDefinition[];
   ascensionLevel?: number;
+  runModifiers?: CombatRunModifiers;
   onVictory: (
     survivingParty: Combatant[],
     survivingSupplies?: SupplyDefinition[],
@@ -59,11 +62,13 @@ interface TacticalCombatStageProps {
 export default function TacticalCombatStage({
   encounterTitle,
   chapter = 1,
+  isRedSeaEncounter = false,
   initialParty,
   initialEnemies,
   equippedRelics,
   initialSupplies = [],
   ascensionLevel = 0,
+  runModifiers,
   onVictory,
   onDefeatRestart,
 }: TacticalCombatStageProps) {
@@ -75,7 +80,8 @@ export default function TacticalCombatStage({
       initialEnemies,
       equippedRelics,
       ascensionLevel,
-      initialSupplies
+      initialSupplies,
+      runModifiers
     );
   }
 
@@ -289,7 +295,12 @@ export default function TacticalCombatStage({
       ? 'radial-gradient(circle at 50% 35%, rgba(153, 27, 27, 0.24) 0%, rgba(28, 20, 18, 0.88) 55%, #090606 100%)'
       : 'radial-gradient(circle at 50% 35%, rgba(180, 83, 9, 0.22) 0%, rgba(28, 25, 23, 0.85) 55%, #090706 100%)';
 
-  const paintedBgSrc = chapter === 1 ? '/art/bg_ch1.png' : chapter === 2 ? '/art/bg_ch2.png' : null;
+  const paintedBgSrc = isRedSeaEncounter
+    ? '/art/battle/red-sea-escort.png'
+    : chapter === 1 ? '/art/bg_ch1.png' : chapter === 2 ? '/art/bg_ch2.png' : null;
+  const backdropOverlay = isRedSeaEncounter
+    ? 'linear-gradient(180deg, rgba(10, 15, 24, 0.55), transparent 27%, transparent 52%, rgba(11, 9, 8, 0.45) 77%, #0c0907 100%)'
+    : chapterBackdrop;
 
   return (
     <motion.div
@@ -300,11 +311,11 @@ export default function TacticalCombatStage({
       {paintedBgSrc && (
         <img
           src={paintedBgSrc}
-          alt={`Chapter ${chapter} stage`}
-          className="absolute inset-0 w-full h-full object-cover object-center opacity-55 pointer-events-none select-none"
+          alt=""
+          className={`absolute inset-0 w-full h-full object-cover object-center pointer-events-none select-none ${isRedSeaEncounter ? '' : 'opacity-55'}`}
         />
       )}
-      <div className="absolute inset-0 pointer-events-none" style={{ background: chapterBackdrop }} />
+      <div className="absolute inset-0 pointer-events-none" style={{ background: backdropOverlay }} />
       {/* 章节地标剪影轮廓（无手绘大图时作为氛围衬底） */}
       {!paintedBgSrc && (
         <svg
@@ -329,6 +340,26 @@ export default function TacticalCombatStage({
             <span className="text-xs text-stone-400">{t.arkFaith}</span>
             <span className="text-base font-bold text-orange-300">{snap.faith}</span>
           </div>
+          {snap.atkBonusFlat > 0 && (
+            <span className="px-2 py-0.5 rounded-full bg-amber-950/80 border border-amber-600/60 text-amber-300 text-[10px] font-bold">
+              +{snap.atkBonusFlat} ATK
+            </span>
+          )}
+          {snap.auxiliary && (
+            <span
+              title={
+                locale === 'zh'
+                  ? AUXILIARY_TROOP_DEFS[snap.auxiliary.id].tierDesc(snap.auxiliary.tier).zh
+                  : AUXILIARY_TROOP_DEFS[snap.auxiliary.id].tierDesc(snap.auxiliary.tier).en
+              }
+              className="px-2.5 py-0.5 rounded-full bg-sky-950/80 border border-sky-500/60 text-sky-200 text-[10px] font-bold cursor-help"
+            >
+              {locale === 'zh'
+                ? AUXILIARY_TROOP_DEFS[snap.auxiliary.id].name
+                : AUXILIARY_TROOP_DEFS[snap.auxiliary.id].nameEn}{' '}
+              T{snap.auxiliary.tier}
+            </span>
+          )}
         </div>
 
         {/* 约柜三大主动神迹按钮（消耗积攒的信力逆转战局） */}

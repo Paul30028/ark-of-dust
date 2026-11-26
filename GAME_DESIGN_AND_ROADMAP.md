@@ -49,3 +49,9 @@
   - `public/art/hero_levite.png`（以利亚撒透明抠像立绘）
 - **矢量徽章与战斗演出（`CardAndRelicEmblems.tsx`、`TacticalCombatStage.tsx`）：** 新增技能卡专属徽记 `SkillEmblem` 与圣物专属徽记 `RelicEmblem`（覆盖 20 件圣物图鉴、选择面板及顶栏槽位），全员单位统一步履基线与敌我朝向，并接入攻击前冲与受击闪白退步动画。
 - **待配额恢复后补全队列：** 其余 7 位英雄立绘、三大章节 Boss/小怪透明抠像与第三章约旦河/耶利哥手绘战场底图。
+
+## 9. 旷野迁徙 × 会幕大营 × 圣约纪元（Milestone 9，已完成）
+- **未来向存档适配器（`src/game/meta/storageAdapter.ts`）：** 抽离 `StorageAdapter` 接口（`BrowserStorageAdapter` / `createMemoryStorageAdapter`），使 `progression.ts` 零硬编码 `localStorage`，为未来接入 IndexedDB、Tauri 本地文件及 Steam Cloud 保留无损接口。
+- **旷野迁徙状态机与饥渴惩罚（`src/game/run/caravan.ts`）：** 引入 `CaravanState`（同行遗民 `followers`、干粮 `rations`、精金 `templeGold`、盼望/怨言 `hope/murmuring`），每推进 1 层节点消耗 1 份口粮，断粮触发可控“饥渴行军”软惩罚，高怨言（≥ 80）爆发“可拉党叛乱”危机抉择。
+- **横版四槽《会幕大营》与三阶圣约纪元（`src/components/run/TabernacleCampStage.tsx`）：** 升级安息日节点为横版 4 建筑舞台（玛拿粮棚 / 约柜会幕中枢 / 比撒列金工坊 / 支派角楼营房），支持 Era I → III 时代跃迁、8 英雄前锋/留守自由换防（`reserveParty`）与 2 点营地分工指派（`Camp AP`）。
+- **不可逆《旷野律法典》长老议会与战斗联动（`src/game/run/laws.ts`、`LawCouncilCard.tsx`、`CombatEngine.ts`）：** 8 项双路线（恩典牧养 vs 圣洁严律）不可逆律法及全队随军辅兵（投石队 / 利未角手 / 犹大盾卫）通过 `CombatRunModifiers` 深度影响实战，最终携带遗民数与时代记录镌刻进历代远征碑文。
