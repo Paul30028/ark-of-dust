@@ -18,6 +18,8 @@ export interface DecreeEvent {
     hpDelta: number;
     stressDelta: number;
     grantRandomRelic?: boolean;
+    upgradeRandomSkill?: boolean;
+    atkBonus?: number;
   }[];
 }
 
@@ -144,9 +146,112 @@ export const DECREE_EVENTS: DecreeEvent[] = [
       },
       {
         label: '【求问乌陵】在约柜前求问神谕识破伪装，夺取其秘藏圣物',
-        effectDesc: '获得 1 件随机约柜圣物，全队压力 -15',
+        effectDesc: '获得 1 件随机约柜圣物，全队压力 -15（全队生命 -6）',
         hpDelta: -6,
         stressDelta: -15,
+        grantRandomRelic: true,
+      },
+    ],
+  },
+  {
+    id: 'DEC_MARAH_WATERS',
+    title: '玛拉的苦水与抱怨声浪',
+    description: '行军三日断水，营中终于寻得水泉，水却苦不可饮，众人开始向摩西与统帅大声埋怨。',
+    options: [
+      {
+        label: '【投入圣木】以信仰之木化苦为甘，重新坚固全军心志',
+        effectDesc: '全队灵魂压力 -30，恢复 14 点生命值',
+        hpDelta: +14,
+        stressDelta: -30,
+      },
+      {
+        label: '【忍渴淬炼】以严苛苦修锻炼先遣队锋芒',
+        effectDesc: '全队基础攻击力永久 +2，全队压力 +10',
+        hpDelta: 0,
+        stressDelta: +10,
+        atkBonus: 2,
+      },
+    ],
+  },
+  {
+    id: 'DEC_REPHIDIM_ROCK',
+    title: '利非订的击打磐石',
+    description: '营地干涸如焚，前方亚玛力侦骑已现踪迹。你在何烈山磐石前举起手杖。',
+    options: [
+      {
+        label: '【活水涌流】让疲惫的战友痛饮清泉，洗涤伤痛',
+        effectDesc: '全队恢复 26 点生命，安抚 15 点压力',
+        hpDelta: +26,
+        stressDelta: -15,
+      },
+      {
+        label: '【圣石刻铭】将磐石碎块炼入兵器与卷轴',
+        effectDesc: '随机将队伍中 1 项神术淬炼强化至 +1（全队生命 -8）',
+        hpDelta: -8,
+        stressDelta: 0,
+        upgradeRandomSkill: true,
+      },
+    ],
+  },
+  {
+    id: 'DEC_TWELVE_SPIES',
+    title: '窥探迦南的恐惧回报',
+    description: '十名探子称“我们在巨人眼中如蚱蜢”，军心动摇欲退回埃及，唯有迦勒与约书亚力排众议。',
+    options: [
+      {
+        label: '【迦勒壮胆】“足能得胜！”全军齐声立约迎战巨人',
+        effectDesc: '全队基础攻击力永久 +3，随机淬炼 1 项神术至 +1（全队压力 +12）',
+        hpDelta: 0,
+        stressDelta: +12,
+        atkBonus: 3,
+        upgradeRandomSkill: true,
+      },
+      {
+        label: '【会幕安抚】在至圣所前禁食祷告，驱散怯懦阴霾',
+        effectDesc: '全队灵魂压力 -40，恢复 10 点生命',
+        hpDelta: +10,
+        stressDelta: -40,
+      },
+    ],
+  },
+  {
+    id: 'DEC_ACHAN_TREASURE',
+    title: '示拿华服与当灭的战利品',
+    description: '在废弃异教营帐的灰烬下，斥候掘出了示拿精致的织物、银子与一枚封印圣物。',
+    options: [
+      {
+        label: '【洁净归主】焚毁异教金银，只取圣所可用之圣器',
+        effectDesc: '获得 1 件随机约柜圣物，全队压力 -12',
+        hpDelta: 0,
+        stressDelta: -12,
+        grantRandomRelic: true,
+      },
+      {
+        label: '【彻底焚献】连同战利品一并焚烧，以绝贪念试探',
+        effectDesc: '随机 1 项神术淬炼至 +1，全队生命恢复 16',
+        hpDelta: +16,
+        stressDelta: -10,
+        upgradeRandomSkill: true,
+      },
+    ],
+  },
+  {
+    id: 'DEC_BRONZE_SERPENT_CAMP',
+    title: '旷野火蛇与高举铜蛇',
+    description: '毒蛇在营边沙丘潜行，已有多名哨兵被咬伤发热。夜幕中必须即刻裁决救治之法。',
+    options: [
+      {
+        label: '【仰望铜蛇】高举铜蛇旗帜，以信望止息毒素侵蚀',
+        effectDesc: '全队恢复 20 点生命，灵魂压力 -25',
+        hpDelta: +20,
+        stressDelta: -25,
+      },
+      {
+        label: '【采集秘药】以身试险深入蛇窟搜寻圣物',
+        effectDesc: '获得 1 件随机约柜圣物，全队攻击力 +2（全队生命 -12）',
+        hpDelta: -12,
+        stressDelta: 0,
+        atkBonus: 2,
         grantRandomRelic: true,
       },
     ],

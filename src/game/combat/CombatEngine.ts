@@ -8,6 +8,8 @@ export interface CombatSnapshot {
   maxFaith: number;
   skillCounter: number;
   canReposition: boolean;
+  freeRepositionAvailable: boolean;
+  actedHeroIds: string[];
   party: Combatant[];
   enemies: Combatant[];
   equippedRelics: RelicDefinition[];
@@ -20,6 +22,7 @@ export class CombatEngine {
 
   constructor(party: Combatant[], enemies: Combatant[], relics: RelicDefinition[], ascensionLevel: number = 0) {
     const hasBuddingRod = relics.some((r) => r.id === 'RELIC_BUDDING_ROD');
+    const hasJordanStones = relics.some((r) => r.id === 'RELIC_JORDAN_STONES');
     const normParty = JSON.parse(JSON.stringify(party)) as Combatant[];
     normParty.sort((a, b) => a.position - b.position).forEach((p, idx) => (p.position = idx + 1));
 
@@ -34,6 +37,8 @@ export class CombatEngine {
       maxFaith: hasBuddingRod ? 120 : 100,
       skillCounter: 0,
       canReposition: true,
+      freeRepositionAvailable: hasJordanStones,
+      actedHeroIds: [],
       party: normParty,
       enemies: normEnemies,
       equippedRelics: relics,
@@ -107,13 +112,20 @@ export class CombatEngine {
   }
 
   public swapHeroForward(heroId: string): CombatSnapshot {
-    if (!this.state.canReposition || this.state.result !== 'ONGOING') return this.state;
+    if ((!this.state.canReposition && !this.state.freeRepositionAvailable) || this.state.result !== 'ONGOING') {
+      return this.state;
+    }
     const hero = this.state.party.find((p) => p.id === heroId);
     if (!hero || hero.position <= 1) return this.state;
 
     this.shiftUnitPosition(this.state.party, heroId, -1);
-    this.state.canReposition = false;
-    this.addLog(`【战术整队】${hero.name} 向前跨步进入 ${hero.position} 号位！`);
+    if (this.state.freeRepositionAvailable) {
+      this.state.freeRepositionAvailable = false;
+      this.addLog(`【约旦河立石】${hero.name} 免费前跨进入 ${hero.position} 号位（不消耗本回合调位）！`, 'SYNERGY');
+    } else {
+      this.state.canReposition = false;
+      this.addLog(`【战术整队】${hero.name} 向前跨步进入 ${hero.position} 号位！`);
+    }
     return { ...this.state };
   }
 
@@ -318,9 +330,11 @@ export class CombatEngine {
 
   public executePlayerSkill(actorId: string, skill: Skill, targetId?: string): CombatSnapshot {
     if (this.state.result !== 'ONGOING') return this.state;
+    if (this.state.actedHeroIds.includes(actorId)) return this.state;
 
     const actor = this.state.party.find((p) => p.id === actorId);
     if (!actor || actor.hp <= 0 || this.state.faith < skill.faithCost) return this.state;
+    if (this.getStatusStacks(actor, 'STUN') > 0) return this.state;
     if (!skill.validPositions.includes(actor.position)) return this.state;
 
     if (skill.targetType === 'ENEMY_SINGLE') {
@@ -337,6 +351,7 @@ export class CombatEngine {
     }
 
     this.state.faith -= skill.faithCost;
+    this.state.actedHeroIds = [...this.state.actedHeroIds, actorId];
     if (skill.faithCost >= 15 && this.hasRelic('RELIC_SOLOMON_RING')) {
       this.state.faith = Math.min(this.state.maxFaith, this.state.faith + 6);
     }
@@ -485,6 +500,43 @@ export class CombatEngine {
     return { ...this.state };
   }
 
+  private rotateEnemyIntent(enemy: Combatant) {
+    if (enemy.id.includes('BOSS_')) {
+      if (enemy.hp < enemy.maxHp * 0.5 && this.state.turn % 2 === 0) {
+        this.grantShield(enemy, 18);
+        enemy.nextIntent = { name: '狂暴天罚（毁灭重锤）', type: 'KNOCKBACK_STRIKE', value: Math.round(enemy.atk * 1.35) };
+        this.addLog(`【首领狂暴！】${enemy.name} 血量跌破半数，举起重盾蓄积毁灭一击！`, 'CRISIS');
+      } else {
+        enemy.nextIntent =
+          enemy.nextIntent?.type === 'STRESS_ATTACK'
+            ? { name: '统帅重锤（击退重击）', type: 'KNOCKBACK_STRIKE', value: Math.round(enemy.atk * 1.1) }
+            : { name: '全军压境（心智震慑）', type: 'STRESS_ATTACK', value: 22 };
+      }
+      return;
+    }
+
+    if (enemy.id.includes('PRIEST') || enemy.id.includes('TASKMASTER')) {
+      enemy.nextIntent =
+        enemy.nextIntent?.type === 'STRESS_ATTACK'
+          ? { name: '异教仪式（护盾祈福）', type: 'GUARD_BUFF', value: 12 }
+          : { name: '亵渎咒言（灵魂震慑）', type: 'STRESS_ATTACK', value: Math.max(14, Math.round(enemy.atk * 1.25)) };
+      return;
+    }
+
+    if (enemy.id.includes('PHALANX') || enemy.id.includes('GUARD') || enemy.id.includes('SHIELD') || enemy.id.includes('ELITE')) {
+      enemy.nextIntent =
+        enemy.nextIntent?.type === 'GUARD_BUFF'
+          ? { name: '重盾突击（击退前排）', type: 'KNOCKBACK_STRIKE', value: Math.round(enemy.atk * 1.05) }
+          : { name: '青铜壁垒（举盾固守）', type: 'GUARD_BUFF', value: 14 };
+      return;
+    }
+
+    enemy.nextIntent =
+      enemy.nextIntent?.type === 'ATTACK'
+        ? { name: '疾风猛冲（压迫防线）', type: 'KNOCKBACK_STRIKE', value: enemy.atk }
+        : { name: '利刃追击', type: 'ATTACK', value: Math.round(enemy.atk * 1.1) };
+  }
+
   public endPlayerTurn(): CombatSnapshot {
     if (this.state.result !== 'ONGOING') return this.state;
 
@@ -494,6 +546,11 @@ export class CombatEngine {
       if (enemy.hp <= 0 || !enemy.nextIntent) return;
       const aliveParty = [...this.state.party].sort((a, b) => a.position - b.position).filter((p) => p.hp > 0);
       if (aliveParty.length === 0) return;
+
+      if (this.getStatusStacks(enemy, 'STUN') > 0) {
+        this.addLog(`【神圣眩晕！】${enemy.name} 陷入晕眩，本回合无法行动！`, 'MIRACLE');
+        return;
+      }
 
       if (enemy.id.includes('PRIEST') && enemy.position === 1) {
         this.addLog(`【站位克制！】${enemy.name} 被暴露在 1 号前排，阵脚大乱，本回合无法施放咒术！`, 'MIRACLE');
@@ -517,21 +574,13 @@ export class CombatEngine {
           enemy.hp = Math.max(0, enemy.hp - 15);
           this.addLog(`【圣物：大衮神像碎块】亵渎诅咒遭神圣反噬，${enemy.name} 承受 15 点真伤！`, 'SYNERGY');
         }
+      } else if (enemy.nextIntent.type === 'GUARD_BUFF') {
+        this.grantShield(enemy, enemy.nextIntent.value);
+        enemy.atk += 2;
+        this.addLog(`${enemy.name} 施展【${enemy.nextIntent.name}】，获得 ${enemy.nextIntent.value} 点护盾且攻击提升！`, 'CRISIS');
       }
 
-      // 敌方智能阶段意图切换（多轮战术循环）
-      if (enemy.id.includes('BOSS_')) {
-        if (enemy.hp < enemy.maxHp * 0.5 && this.state.turn % 2 === 0) {
-          this.grantShield(enemy, 18);
-          enemy.nextIntent = { name: '狂暴天罚（毁灭重锤）', type: 'KNOCKBACK_STRIKE', value: Math.round(enemy.atk * 1.35) };
-          this.addLog(`【首领狂暴！】${enemy.name} 血量跌破半数，举起重盾蓄积毁灭一击！`, 'CRISIS');
-        } else {
-          enemy.nextIntent =
-            enemy.nextIntent.type === 'STRESS_ATTACK'
-              ? { name: '统帅重锤（击退重击）', type: 'KNOCKBACK_STRIKE', value: Math.round(enemy.atk * 1.1) }
-              : { name: '全军压境（心智震慑）', type: 'STRESS_ATTACK', value: 22 };
-        }
-      }
+      this.rotateEnemyIntent(enemy);
     });
 
     // 结算持续伤害与【伊甸旋转火剑】加成
@@ -553,6 +602,7 @@ export class CombatEngine {
 
     this.state.turn += 1;
     this.state.canReposition = true;
+    this.state.actedHeroIds = [];
     this.state.faith = Math.min(this.state.maxFaith, this.state.faith + 10);
     this.triggerRelicSynergies('ON_TURN_START');
     this.checkBattleEnd();

@@ -140,6 +140,51 @@ export function UnitArtwork({ id }: { id: string; isPlayer?: boolean }) {
     );
   }
 
+  if (id.includes('PRIEST') || id.includes('TASKMASTER')) {
+    // 异教祭司/监工：暗紫猩红长袍、弯角诅咒法杖与猩红眼眸
+    return (
+      <svg viewBox="0 0 120 150" className="w-24 h-32 drop-shadow-[0_10px_12px_rgba(0,0,0,0.9)]">
+        <path d="M40,44 L80,44 L90,138 L30,138 Z" fill="#3b0764" stroke="#9333ea" strokeWidth="1.5" />
+        <path d="M48,44 L72,44 L66,138 L54,138 Z" fill="#581c87" />
+        <path d="M44,24 Q60,8 76,24 L74,40 L46,40 Z" fill="#1e1b4b" />
+        <circle cx="55" cy="29" r="2.5" fill="#f43f5e" />
+        <circle cx="65" cy="29" r="2.5" fill="#f43f5e" />
+        <line x1="26" y1="24" x2="32" y2="134" stroke="#78350f" strokeWidth="3.5" />
+        <path d="M16,20 Q26,8 36,20 Q26,28 16,20 Z" fill="#a855f7" stroke="#f43f5e" strokeWidth="1.5" />
+      </svg>
+    );
+  }
+
+  if (id.includes('PHALANX') || id.includes('SHIELD') || id.includes('ELITE')) {
+    // 重盾方阵/重甲护卫：高耸青铜塔盾、羽饰铜盔与长戟
+    return (
+      <svg viewBox="0 0 120 150" className="w-24 h-32 drop-shadow-[0_10px_12px_rgba(0,0,0,0.9)]">
+        <path d="M36,44 L84,44 L94,138 L26,138 Z" fill="#451a03" />
+        <path d="M46,24 Q60,10 74,24 L72,38 L48,38 Z" fill="#b45309" stroke="#f59e0b" strokeWidth="1.5" />
+        <path d="M56,10 L64,10 L62,20 L58,20 Z" fill="#dc2626" />
+        <circle cx="56" cy="30" r="2.5" fill="#fca5a5" />
+        {/* 巨型青铜塔盾 */}
+        <rect x="20" y="50" width="34" height="62" rx="4" fill="#78350f" stroke="#d97706" strokeWidth="2.5" />
+        <line x1="88" y1="16" x2="84" y2="136" stroke="#a8a29e" strokeWidth="3" />
+        <polygon points="88,6 82,22 94,22" fill="#e7e5e4" />
+      </svg>
+    );
+  }
+
+  if (id.includes('ARCHER')) {
+    // 沙漠弓手/弩手：兜帽猎手与弯弓
+    return (
+      <svg viewBox="0 0 120 150" className="w-24 h-32 drop-shadow-[0_10px_12px_rgba(0,0,0,0.9)]">
+        <path d="M40,46 L80,46 L88,138 L32,138 Z" fill="#3f2e1d" />
+        <path d="M44,24 Q60,10 76,24 L78,42 L42,42 Z" fill="#292524" />
+        <circle cx="56" cy="29" r="2.5" fill="#f87171" />
+        <path d="M30,44 Q10,74 30,104" fill="none" stroke="#d97706" strokeWidth="3.5" />
+        <line x1="30" y1="44" x2="30" y2="104" stroke="#e7e5e4" strokeWidth="1" />
+        <line x1="16" y1="74" x2="54" y2="74" stroke="#fca5a5" strokeWidth="2" />
+      </svg>
+    );
+  }
+
   return (
     <svg viewBox="0 0 120 150" className="w-24 h-32 drop-shadow-[0_10px_12px_rgba(0,0,0,0.9)]">
       <path d="M38,44 L82,44 L92,138 L28,138 Z" fill="#450a0a" />

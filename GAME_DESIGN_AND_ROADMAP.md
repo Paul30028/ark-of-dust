@@ -1,0 +1,36 @@
+# 《应许之尘》（Ark of Dust）商业设计文档与里程碑路线图
+
+## 1. 核心定位与设计支柱
+- **游戏类型**：2D 黑暗史诗策略生存 Roguelike（Next.js App Router + TypeScript + Tailwind CSS + Framer Motion + Web Audio API）。
+- **核心支柱**：
+  1. **《暗黑地牢》站位与灵性试炼**：4 人战阵（1–4 号位），技能受站位限制并支持强拉/击退/自我位移；灵性压力满 100 触发先知觉醒（圣灵充满）或信仰崩溃（旷野怨言）。
+  2. **《杀戮尖塔》事件驱动圣物连锁**：16 件圣物分为**火柱灼烧流（`FIRE_PILLAR`）**、**殉道反伤流（`MARTYR_REFLECT`）**、**号角圣咏流（`SHOFAR_ECHO`）**三大流派，围绕回合开始、施加灼烧、技能计数、受压峰值与约柜神迹触发联动。
+  3. **《冰汽时代》律法抉择**：8 项旷野律法事件以生命/灵压代价换取随机圣物、神术 `+1` 淬炼或永久攻击加成，受十灾高阶词缀放大风险。
+
+## 2. 技术架构规范（逻辑与表现分离）
+- **`src/game/`（纯 TypeScript 游戏核心）**：
+  - `src/game/combat/types.ts`：技能、单位、状态（`BURN` / `POISON` / `SHIELD` / `BLESSING` / `STUN`）、圣物与日志结构定义。
+  - `src/game/combat/CombatEngine.ts`：纯状态机战斗引擎，统一结算每回合英雄单次行动权（`actedHeroIds`）、约柜三大主动神迹、站位重排与立石免费调位、圣物事件连锁、眩晕（`STUN`）与敌方多阶段意图循环。
+  - `src/game/combat/entities.ts`：8 名英雄与对应技能池及祭坛 `+1` 淬炼升级逻辑（`upgradeSkill`）。
+  - `src/game/combat/relics.ts`：16 件圣物定义与流派标签。
+  - `src/game/run/expeditionMap.ts`：三历史章节 6 层程序化分支地图与 8 项律法事件库。
+  - `src/game/run/encounters.ts`：一至三章普通变体遭遇、独立精英战（Elite）与多阶段首领战，随十灾等级（Lv.0–9）缩放数值。
+  - `src/game/meta/progression.ts`：局外存档（星辰残页、英雄解锁、十灾解锁、历代远征碑文 `victoryHistory`）。
+- **`src/components/`（表现层）**：
+  - `src/components/combat/TacticalCombatStage.tsx`：2.5D 横版舞台、扇形卡牌、队友点选模式、图标化意图预告与侧边战报抽屉。
+  - `src/components/combat/UnitArtwork.tsx`：8 名英雄与各章节敌人定制矢量立绘。
+  - `src/components/run/RoguelikeExpeditionManager.tsx`：备战大厅、圣约图鉴（圣物与英雄双页签）、历代远征碑文、章节地图、圣物/神术三选一、安息日祭坛与战败残页回收。
+
+## 3. 已完成里程碑
+- **Milestone 1（核心战棋与 Roguelike 闭环）**：站位校验与强拉/击退、战后神术卷轴三选一、安息日祭坛 `+1` 淬炼、三章程序化分支地图、十灾进阶 Lv.0–9 与局外星辰残页解锁。
+- **Milestone 2（表现力与视听反馈）**：2.5D 横版舞台、Hijaz 调式程序化氛围配乐与余烬粒子、中英双语上下文。
+- **Milestone 3（深度构筑与图鉴编年）**：约柜三大主动神迹、16 件高协同圣物、首领二阶段狂暴 AI、8 名英雄阵容（新增士师底波拉 `HERO_DEBORAH` 与先知以利亚 `HERO_ELIJAH`）、历代得胜碑文弹窗。
+- **Milestone 4（战术经济与战役完善）**：每回合英雄单次行动制（杜绝 0 费无限连点）、普通/精英敌方多轮意图轮替与 `GUARD_BUFF` / `STUN` 完整落地、补全二/三章独立精英战与多套普通遭遇战变体、扩展 8 项律法事件、战败残页折算回收与圣约图鉴英雄技能全览页签。
+
+## 4. 后续商业化迭代路线（Planned）
+- **Milestone 5（高可玩性扩展）**：
+  - 英雄技能赋予主动 `STUN` 破招与更多 `ALLY_SINGLE` 守护机制；引入可携带圣膏/玛拿消耗品槽位。
+  - 完整全文本英文化翻译包（覆盖所有技能、圣物、律法与敌人叙事文本）。
+- **Milestone 6（Steam 发行打磨）**：
+  - 键盘快捷键支持（`1-4` 切换英雄/卡牌、`Space` 结束回合、`Esc` 关闭弹窗与取消目标选择）。
+  - 随机种子（Run Seed）分享、成就挑战系统与各章节独立环境视觉主题背景。

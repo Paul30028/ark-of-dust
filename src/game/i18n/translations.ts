@@ -42,6 +42,10 @@ export const DICTIONARY = {
     victoryChronicleSubtitle: '圣殿石碑镌刻了历次征服埃及十灾试炼与迦南诸城的英雄阵容',
     victoryChronicleEmpty: '石碑尚待铭刻 —— 完成三章史诗远征后，将在此永久记录通关日期、十灾试炼等级、英雄阵容与圣物数量。',
     allySelectPrompt: '请点击我方战阵中的一名英雄以施放',
+    defeatTitle: '远征折戟于旷野',
+    defeatDesc: '星辰的残光依然铭记先遣队的牺牲，已收集残存圣卷返还圣殿。',
+    actedThisTurn: '本回合已行动',
+    readyThisTurn: '待命',
   },
   en: {
     gameTitle: 'DUST OF PROMISE: ARK & STARS',
@@ -80,6 +84,10 @@ export const DICTIONARY = {
     victoryChronicleSubtitle: 'Stone tablets commemorating every completed 3-chapter campaign across the Ten Plagues',
     victoryChronicleEmpty: 'No tablets inscribed yet — complete a 3-chapter campaign to record your date, Ascension, party, and relic count.',
     allySelectPrompt: 'Click an ally in your formation to cast',
+    defeatTitle: 'EXPEDITION FALLEN IN THE WILDERNESS',
+    defeatDesc: 'The stars still remember your march. Salvaged Star Shards have been returned to the Sanctuary.',
+    actedThisTurn: 'Acted',
+    readyThisTurn: 'Ready',
   },
 };
 

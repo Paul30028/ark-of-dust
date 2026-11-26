@@ -46,7 +46,7 @@ export interface Combatant {
   skills: Skill[];            // 当前装备的技能（上限 3 个）
   nextIntent?: {
     name: string;
-    type: 'ATTACK' | 'STRESS_ATTACK' | 'KNOCKBACK_STRIKE';
+    type: 'ATTACK' | 'STRESS_ATTACK' | 'KNOCKBACK_STRIKE' | 'GUARD_BUFF';
     value: number;
   };
 }

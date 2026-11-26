@@ -57,7 +57,8 @@ type RunPhase =
   | 'SKILL_DRAFT'
   | 'ALTAR'
   | 'DECREE'
-  | 'CAMPAIGN_VICTORY';
+  | 'CAMPAIGN_VICTORY'
+  | 'CAMPAIGN_DEFEAT';
 
 export default function RoguelikeExpeditionManager() {
   const { t, locale } = useGlobalLocale();
@@ -69,7 +70,9 @@ export default function RoguelikeExpeditionManager() {
     'HERO_BEZALEL',
   ]);
   const [showCompendium, setShowCompendium] = useState<boolean>(false);
+  const [compendiumTab, setCompendiumTab] = useState<'RELICS' | 'HEROES'>('RELICS');
   const [showVictoryChronicle, setShowVictoryChronicle] = useState<boolean>(false);
+  const [salvagedShards, setSalvagedShards] = useState<number>(0);
 
   const [phase, setPhase] = useState<RunPhase>('SANCTUARY_SETUP');
   const [chapter, setChapter] = useState<1 | 2 | 3>(1);
@@ -265,23 +268,57 @@ export default function RoguelikeExpeditionManager() {
     advanceMapLayerOrChapter();
   };
 
-  const handleDecreeAction = (hpDelta: number, stressDelta: number, grantRelic?: boolean) => {
+  const handleCombatDefeat = () => {
+    const earned = Math.max(10, (chapter - 1) * 20 + (currentLayer - 1) * 5);
+    setSalvagedShards(earned);
+    updateMeta({
+      ...meta,
+      starShards: meta.starShards + earned,
+    });
+    setPhase('CAMPAIGN_DEFEAT');
+  };
+
+  const handleDecreeAction = (
+    opt: DecreeEvent['options'][number]
+  ) => {
     combatAudio.playHolyFire();
-    const finalHpDelta = hpDelta < 0 && meta.selectedAscension >= 7 ? hpDelta * 2 : hpDelta;
-    setParty((prev) =>
-      prev.map((p) => {
+    const finalHpDelta = opt.hpDelta < 0 && meta.selectedAscension >= 7 ? opt.hpDelta * 2 : opt.hpDelta;
+    let upgradedOnce = false;
+    setParty((prev) => {
+      let nextParty = prev.map((p) => {
         if (p.hp <= 0) return p;
         return {
           ...p,
           hp: Math.max(1, Math.min(p.maxHp, p.hp + finalHpDelta)),
-          stress: Math.max(0, Math.min(100, p.stress + stressDelta)),
+          stress: Math.max(0, Math.min(100, p.stress + opt.stressDelta)),
+          atk: opt.atkBonus ? p.atk + opt.atkBonus : p.atk,
         };
-      })
-    );
-    if (grantRelic) {
+      });
+      if (opt.upgradeRandomSkill) {
+        const candidates: { heroId: string; skillId: string }[] = [];
+        nextParty.forEach((h) => {
+          if (h.hp <= 0) return;
+          h.skills.forEach((s) => {
+            if (s.level === 0) candidates.push({ heroId: h.id, skillId: s.id });
+          });
+        });
+        if (candidates.length > 0 && !upgradedOnce) {
+          upgradedOnce = true;
+          const pick = candidates[Math.floor(Math.random() * candidates.length)];
+          nextParty = nextParty.map((h) =>
+            h.id !== pick.heroId
+              ? h
+              : { ...h, skills: h.skills.map((s) => (s.id === pick.skillId ? upgradeSkill(s) : s)) }
+          );
+        }
+      }
+      return nextParty;
+    });
+    if (opt.grantRandomRelic) {
       const unowned = ALL_RELICS.filter((r) => !equippedRelics.some((eq) => eq.id === r.id));
       if (unowned.length > 0) {
-        setEquippedRelics((prev) => [...prev, unowned[0]]);
+        const randomRelic = unowned[Math.floor(Math.random() * unowned.length)];
+        setEquippedRelics((prev) => [...prev, randomRelic]);
       }
     }
     advanceMapLayerOrChapter();
@@ -433,42 +470,111 @@ export default function RoguelikeExpeditionManager() {
                 onClick={(e) => e.stopPropagation()}
                 className="max-w-4xl w-full max-h-[85vh] overflow-y-auto bg-stone-950 border-2 border-amber-700/70 rounded-2xl p-6 space-y-6 shadow-2xl"
               >
-                <div className="flex items-center justify-between border-b border-stone-800 pb-3">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-stone-800 pb-3">
                   <div>
                     <h2 className="text-xl font-bold text-amber-300">
-                      {locale === 'zh' ? '约柜圣物与三大构筑流派图鉴' : 'Ark Relics & Synergy Compendium'}
+                      {locale === 'zh' ? '圣约图鉴 · 圣物与英雄殿堂' : 'Covenant Compendium'}
                     </h2>
                     <p className="text-xs text-stone-400 mt-0.5">
                       {locale === 'zh'
-                        ? '收集同流派圣物可触发指数级连锁反应（火柱灼烧流 / 殉道反伤流 / 号角圣咏流）'
-                        : 'Combine relics of matching archetypes to trigger exponential chain reactions.'}
+                        ? '查阅 16 件约柜圣物连锁与 8 名立约英雄全部神术（含初始与战后可学习神术）'
+                        : 'Inspect all 16 Ark Relics and 8 Champions with their full skill sets.'}
                     </p>
                   </div>
-                  <button
-                    onClick={() => setShowCompendium(false)}
-                    className="p-2 rounded-full bg-stone-900 hover:bg-stone-800 text-stone-400 cursor-pointer"
-                  >
-                    <X className="w-5 h-5" />
-                  </button>
+                  <div className="flex items-center gap-2">
+                    <button
+                      onClick={() => setCompendiumTab('RELICS')}
+                      className={`px-3 py-1.5 rounded-full text-xs font-bold border transition cursor-pointer ${
+                        compendiumTab === 'RELICS'
+                          ? 'bg-amber-500 text-stone-950 border-amber-400'
+                          : 'bg-stone-900 text-stone-300 border-stone-700 hover:border-amber-500/60'
+                      }`}
+                    >
+                      {locale === 'zh' ? `约柜圣物 (${ALL_RELICS.length})` : `Relics (${ALL_RELICS.length})`}
+                    </button>
+                    <button
+                      onClick={() => setCompendiumTab('HEROES')}
+                      className={`px-3 py-1.5 rounded-full text-xs font-bold border transition cursor-pointer ${
+                        compendiumTab === 'HEROES'
+                          ? 'bg-amber-500 text-stone-950 border-amber-400'
+                          : 'bg-stone-900 text-stone-300 border-stone-700 hover:border-amber-500/60'
+                      }`}
+                    >
+                      {locale === 'zh' ? `立约英雄 (${HERO_CATALOG.length})` : `Heroes (${HERO_CATALOG.length})`}
+                    </button>
+                    <button
+                      onClick={() => setShowCompendium(false)}
+                      className="p-2 rounded-full bg-stone-900 hover:bg-stone-800 text-stone-400 cursor-pointer"
+                    >
+                      <X className="w-5 h-5" />
+                    </button>
+                  </div>
                 </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {ALL_RELICS.map((r) => (
-                    <div key={r.id} className="p-4 rounded-xl bg-stone-900/90 border border-amber-900/50 space-y-1.5">
-                      <div className="flex items-center justify-between">
-                        <span className="font-bold text-amber-200 text-sm">{r.name}</span>
-                        <span className="text-[11px] px-2 py-0.5 rounded bg-amber-950 text-amber-400 border border-amber-800/60">
-                          {r.synergyTag === 'FIRE_PILLAR'
-                            ? '🔥 火柱灼烧流'
-                            : r.synergyTag === 'MARTYR_REFLECT'
-                            ? '🐍 殉道反伤流'
-                            : '📯 号角圣咏流'}
-                        </span>
+                {compendiumTab === 'RELICS' ? (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {ALL_RELICS.map((r) => (
+                      <div key={r.id} className="p-4 rounded-xl bg-stone-900/90 border border-amber-900/50 space-y-1.5">
+                        <div className="flex items-center justify-between">
+                          <span className="font-bold text-amber-200 text-sm">{r.name}</span>
+                          <span className="text-[11px] px-2 py-0.5 rounded bg-amber-950 text-amber-400 border border-amber-800/60">
+                            {r.synergyTag === 'FIRE_PILLAR'
+                              ? '🔥 火柱灼烧流'
+                              : r.synergyTag === 'MARTYR_REFLECT'
+                              ? '🐍 殉道反伤流'
+                              : '📯 号角圣咏流'}
+                          </span>
+                        </div>
+                        <p className="text-xs text-stone-300 leading-relaxed">{r.description}</p>
                       </div>
-                      <p className="text-xs text-stone-300 leading-relaxed">{r.description}</p>
-                    </div>
-                  ))}
-                </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    {HERO_CATALOG.map((hero) => {
+                      const heroSkills = ALL_HERO_SKILLS.filter((s) => s.heroId === hero.id);
+                      return (
+                        <div
+                          key={hero.id}
+                          className="p-4 rounded-xl bg-stone-900/90 border border-amber-900/50 space-y-3"
+                        >
+                          <div className="flex items-center gap-3">
+                            <div className="w-12 h-16 shrink-0 flex items-center justify-center">
+                              <UnitArtwork id={hero.id} />
+                            </div>
+                            <div className="min-w-0">
+                              <div className="font-bold text-sm text-amber-200">
+                                {hero.name} · <span className="text-stone-400 font-normal text-xs">{hero.title}</span>
+                              </div>
+                              <div className="text-[11px] text-stone-400">{hero.roleDesc}</div>
+                              <div className="text-[10px] text-amber-400/80 mt-0.5">
+                                HP {hero.baseHp} · ATK {hero.baseAtk} · {locale === 'zh' ? `推荐 ${hero.preferredPos}号位` : `Pref Pos ${hero.preferredPos}`}
+                              </div>
+                            </div>
+                          </div>
+                          <div className="space-y-1.5 border-t border-stone-800 pt-2">
+                            {heroSkills.map((sk) => (
+                              <div key={sk.id} className="text-[11px] leading-snug">
+                                <span className="font-bold text-stone-200">{sk.name}</span>{' '}
+                                <span
+                                  className={`px-1.5 py-0.2 rounded text-[9px] ${
+                                    sk.isStarter
+                                      ? 'bg-stone-800 text-stone-300'
+                                      : 'bg-sky-950 text-sky-300 border border-sky-700/50'
+                                  }`}
+                                >
+                                  {sk.isStarter ? (locale === 'zh' ? '初始' : 'Starter') : locale === 'zh' ? '卷轴研习' : 'Scroll'}
+                                </span>{' '}
+                                <span className="text-orange-300 font-bold">({sk.faithCost} Faith)</span>
+                                <div className="text-stone-400">{sk.description}</div>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             </motion.div>
           )}
@@ -589,7 +695,7 @@ export default function RoguelikeExpeditionManager() {
         equippedRelics={equippedRelics}
         ascensionLevel={meta.selectedAscension}
         onVictory={handleCombatVictory}
-        onDefeatRestart={() => setPhase('SANCTUARY_SETUP')}
+        onDefeatRestart={handleCombatDefeat}
       />
     );
   }
@@ -837,7 +943,7 @@ export default function RoguelikeExpeditionManager() {
               {activeDecree.options.map((opt, i) => (
                 <button
                   key={i}
-                  onClick={() => handleDecreeAction(opt.hpDelta, opt.stressDelta, opt.grantRandomRelic)}
+                  onClick={() => handleDecreeAction(opt)}
                   className="w-full p-4 rounded-xl border border-stone-700 bg-stone-900/80 hover:border-amber-500 text-left space-y-1 transition cursor-pointer"
                 >
                   <div className="font-bold text-sm text-amber-200">{opt.label}</div>
@@ -858,6 +964,28 @@ export default function RoguelikeExpeditionManager() {
             <button
               onClick={() => setPhase('SANCTUARY_SETUP')}
               className="inline-flex items-center gap-2 px-8 py-3 bg-amber-500 hover:bg-amber-400 text-stone-950 font-bold text-sm rounded-full shadow-lg transition cursor-pointer"
+            >
+              <RotateCcw className="w-4 h-4" /> {t.returnSanctuary}
+            </button>
+          </div>
+        )}
+
+        {phase === 'CAMPAIGN_DEFEAT' && (
+          <div className="max-w-xl mx-auto bg-stone-950/95 border-2 border-red-700/70 p-10 rounded-2xl text-center space-y-5 shadow-2xl">
+            <Skull className="w-12 h-12 text-red-400 mx-auto" />
+            <h2 className="text-3xl font-bold text-red-300">{t.defeatTitle}</h2>
+            <p className="text-sm text-stone-300 leading-relaxed">{t.defeatDesc}</p>
+            <div className="flex flex-wrap items-center justify-center gap-3 text-xs">
+              <span className="px-3 py-1 rounded-full bg-stone-900 border border-stone-700 text-stone-300">
+                {CHAPTER_METADATA[chapter].name} · {t.layerProgress} {currentLayer}/6
+              </span>
+              <span className="px-3 py-1 rounded-full bg-amber-950/70 border border-amber-500/60 text-amber-300 font-bold flex items-center gap-1">
+                <Sparkles className="w-3.5 h-3.5" /> +{salvagedShards} {t.starShards}
+              </span>
+            </div>
+            <button
+              onClick={() => setPhase('SANCTUARY_SETUP')}
+              className="inline-flex items-center gap-2 px-8 py-3 bg-red-600 hover:bg-red-500 text-stone-950 font-bold text-sm rounded-full shadow-lg transition cursor-pointer"
             >
               <RotateCcw className="w-4 h-4" /> {t.returnSanctuary}
             </button>

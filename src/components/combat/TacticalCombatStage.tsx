@@ -130,6 +130,13 @@ export default function TacticalCombatStage({
       const nextAlive = [...next.enemies].sort((a, b) => a.position - b.position).find((e) => e.hp > 0);
       if (nextAlive) setSelectedEnemyId(nextAlive.id);
     }
+
+    if (next.result === 'ONGOING' && next.actedHeroIds.includes(selectedHeroId)) {
+      const nextReadyHero = [...next.party]
+        .sort((a, b) => a.position - b.position)
+        .find((p) => p.hp > 0 && !next.actedHeroIds.includes(p.id));
+      if (nextReadyHero) setSelectedHeroId(nextReadyHero.id);
+    }
   };
 
   const handleInvokeMiracle = (type: ArkMiracleType) => {
@@ -159,7 +166,7 @@ export default function TacticalCombatStage({
     if (!engineRef.current) return;
     setPendingAllySkill(null);
     combatAudio.playEnemyImpact();
-    triggerJuice('HOLY_SLASH', 'LEFT', '敌军反扑！', 'text-purple-400');
+    triggerJuice('HOLY_SLASH', 'LEFT', locale === 'zh' ? '敌军反扑！' : 'Enemy Turn!', 'text-purple-400');
     const next = engineRef.current.endPlayerTurn();
     setSnap({ ...next });
 
@@ -172,6 +179,9 @@ export default function TacticalCombatStage({
 
   const activeHero = snap.party.find((p) => p.id === selectedHeroId) || snap.party[0];
   const activeTarget = snap.enemies.find((e) => e.id === selectedEnemyId);
+  const allHeroesActed = snap.party
+    .filter((p) => p.hp > 0)
+    .every((p) => snap.actedHeroIds.includes(p.id));
 
   const sortedPartyForRender = [...snap.party].sort((a, b) => b.position - a.position);
   const sortedEnemiesForRender = [...snap.enemies].sort((a, b) => a.position - b.position);
@@ -340,6 +350,7 @@ export default function TacticalCombatStage({
               key={hero.id}
               unit={hero}
               isSelected={hero.id === selectedHeroId}
+              hasActed={snap.actedHeroIds.includes(hero.id)}
               isAllyTargetable={Boolean(pendingAllySkill) && hero.hp > 0}
               onClick={() => {
                 if (hero.hp <= 0) return;
@@ -378,7 +389,11 @@ export default function TacticalCombatStage({
             className="bg-stone-950/95 border-2 border-amber-600/70 px-10 py-6 rounded-2xl text-center space-y-4 shadow-2xl"
           >
             <h2 className={`text-2xl font-bold ${snap.result === 'VICTORY' ? 'text-amber-400' : 'text-red-400'}`}>
-              {snap.result === 'VICTORY' ? `${encounterTitle} · 荣耀得胜！` : '远征小队全军覆没'}
+              {snap.result === 'VICTORY'
+                ? `${encounterTitle} · ${locale === 'zh' ? '荣耀得胜！' : 'Victory!'}`
+                : locale === 'zh'
+                ? '远征小队全军覆没'
+                : 'Expedition Fallen'}
             </h2>
             {snap.result === 'VICTORY' ? (
               <button
@@ -423,17 +438,29 @@ export default function TacticalCombatStage({
 
               <div className="flex items-center gap-3">
                 <button
-                  disabled={!snap.canReposition || activeHero.position <= 1}
+                  disabled={(!snap.canReposition && !snap.freeRepositionAvailable) || activeHero.position <= 1}
                   onClick={handleReposition}
                   className="inline-flex items-center gap-1.5 px-4 py-2 bg-stone-900 hover:bg-stone-800 disabled:opacity-35 border border-stone-700 text-stone-300 text-xs rounded-full transition cursor-pointer disabled:cursor-not-allowed"
                 >
                   <ArrowRightLeft className="w-3.5 h-3.5 text-sky-400" />
-                  <span>{t.reposition}（{snap.canReposition ? t.available : t.used}）</span>
+                  <span>
+                    {t.reposition}（
+                    {snap.freeRepositionAvailable
+                      ? locale === 'zh'
+                        ? '立石免费'
+                        : 'Stone Free'
+                      : snap.canReposition
+                      ? t.available
+                      : t.used}
+                    ）
+                  </span>
                 </button>
 
                 <button
                   onClick={handleEndTurn}
-                  className="inline-flex items-center gap-1.5 px-6 py-2 bg-gradient-to-r from-amber-700 to-amber-600 hover:from-amber-600 hover:to-amber-500 text-stone-950 font-bold text-xs rounded-full shadow-lg transition cursor-pointer"
+                  className={`inline-flex items-center gap-1.5 px-6 py-2 bg-gradient-to-r from-amber-700 to-amber-600 hover:from-amber-600 hover:to-amber-500 text-stone-950 font-bold text-xs rounded-full shadow-lg transition cursor-pointer ${
+                    allHeroesActed ? 'ring-2 ring-amber-300 animate-pulse' : ''
+                  }`}
                 >
                   {t.endTurn} <ChevronRight className="w-4 h-4" />
                 </button>
@@ -457,21 +484,23 @@ export default function TacticalCombatStage({
 
             <div className="flex items-center justify-center gap-4">
               {activeHero.skills.map((sk, index) => {
+                const hasActed = snap.actedHeroIds.includes(activeHero.id);
                 const isPosValid = sk.validPositions.includes(activeHero.position);
                 const isTargetValid =
                   sk.targetType !== 'ENEMY_SINGLE' ||
                   !sk.targetPositions ||
                   (activeTarget && sk.targetPositions.includes(activeTarget.position));
-                const canAfford = snap.faith >= sk.faithCost && activeHero.hp > 0 && isPosValid && isTargetValid;
+                const canAfford = !hasActed && snap.faith >= sk.faithCost && activeHero.hp > 0 && isPosValid && isTargetValid;
 
                 const isHovered = hoveredCardId === sk.id;
                 const isPendingAllyTarget = pendingAllySkill?.id === sk.id;
                 const baseRotate = (index - (activeHero.skills.length - 1) / 2) * 3;
 
                 let disabledReason = '';
-                if (!isPosValid) disabledReason = `需站在 ${sk.validPositions.join('/')} 号位`;
-                else if (!isTargetValid) disabledReason = `目标需在敌方 ${sk.targetPositions?.join('/')} 号位`;
-                else if (snap.faith < sk.faithCost) disabledReason = '信力不足';
+                if (hasActed) disabledReason = t.actedThisTurn;
+                else if (!isPosValid) disabledReason = locale === 'zh' ? `需站在 ${sk.validPositions.join('/')} 号位` : `Requires Pos ${sk.validPositions.join('/')}`;
+                else if (!isTargetValid) disabledReason = locale === 'zh' ? `目标需在敌方 ${sk.targetPositions?.join('/')} 号位` : `Target Pos ${sk.targetPositions?.join('/')}`;
+                else if (snap.faith < sk.faithCost) disabledReason = locale === 'zh' ? '信力不足' : 'Low Faith';
 
                 return (
                   <motion.button
@@ -512,11 +541,17 @@ export default function TacticalCombatStage({
                       {disabledReason ? (
                         <span className="text-red-400 font-bold">[{disabledReason}]</span>
                       ) : isPendingAllyTarget ? (
-                        <span className="text-sky-300 font-bold">点击队友释放 / 再次点击取消</span>
+                        <span className="text-sky-300 font-bold">
+                          {locale === 'zh' ? '点击队友释放 / 再次点击取消' : 'Click Ally / Again to Cancel'}
+                        </span>
                       ) : sk.targetType === 'ALLY_SINGLE' ? (
-                        <span className="text-sky-400/90">点击选择队友</span>
+                        <span className="text-sky-400/90">
+                          {locale === 'zh' ? '点击选择队友' : 'Select Ally'}
+                        </span>
                       ) : (
-                        <span className="text-amber-500/80">点击释放</span>
+                        <span className="text-amber-500/80">
+                          {locale === 'zh' ? '点击释放' : 'Cast'}
+                        </span>
                       )}
                     </div>
                   </motion.button>
@@ -533,19 +568,23 @@ export default function TacticalCombatStage({
 function StageUnitSprite({
   unit,
   isSelected,
+  hasActed = false,
   isAllyTargetable = false,
   onClick,
 }: {
   unit: Combatant;
   isSelected: boolean;
+  hasActed?: boolean;
   isAllyTargetable?: boolean;
   onClick: () => void;
 }) {
+  const { t, locale } = useGlobalLocale();
   const isDead = unit.hp <= 0;
   const shield = unit.statuses.filter((s) => s.type === 'SHIELD').reduce((sum, s) => sum + s.stacks, 0);
   const burn = unit.statuses.filter((s) => s.type === 'BURN').reduce((sum, s) => sum + s.stacks, 0);
   const poison = unit.statuses.filter((s) => s.type === 'POISON').reduce((sum, s) => sum + s.stacks, 0);
   const blessing = unit.statuses.filter((s) => s.type === 'BLESSING').reduce((sum, s) => sum + s.stacks, 0);
+  const stun = unit.statuses.filter((s) => s.type === 'STUN').reduce((sum, s) => sum + s.stacks, 0);
 
   return (
     <motion.div
@@ -566,17 +605,36 @@ function StageUnitSprite({
       }}
       className={`relative flex flex-col items-center cursor-pointer group ${isDead ? 'pointer-events-none grayscale' : ''}`}
     >
-      <div className="mb-1 px-2 py-0.2 rounded bg-stone-950/90 border border-stone-700 text-[10px] text-stone-400 font-bold">
-        {unit.position}号位
+      <div className="mb-1 flex items-center gap-1">
+        <span className="px-2 py-0.2 rounded bg-stone-950/90 border border-stone-700 text-[10px] text-stone-400 font-bold">
+          {unit.position}{t.slotBadge}
+        </span>
+        {unit.isPlayer && !isDead && (
+          <span
+            className={`px-1.5 py-0.2 rounded text-[9px] font-bold border ${
+              hasActed
+                ? 'bg-stone-900/90 border-stone-700 text-stone-500'
+                : 'bg-emerald-950/80 border-emerald-600/70 text-emerald-300'
+            }`}
+          >
+            {hasActed ? (locale === 'zh' ? '✓已动' : '✓') : locale === 'zh' ? '⚡待命' : '⚡'}
+          </span>
+        )}
       </div>
 
       {!unit.isPlayer && !isDead && unit.nextIntent && (
         <div
           title={unit.nextIntent.name}
-          className="mb-1.5 px-2.5 py-1 rounded-full bg-red-950/90 border border-red-500/70 text-red-200 text-xs font-bold flex items-center gap-1 shadow-lg animate-bounce"
+          className={`mb-1.5 px-2.5 py-1 rounded-full text-xs font-bold flex items-center gap-1 shadow-lg animate-bounce ${
+            unit.nextIntent.type === 'GUARD_BUFF'
+              ? 'bg-sky-950/90 border border-sky-500/70 text-sky-200'
+              : 'bg-red-950/90 border border-red-500/70 text-red-200'
+          }`}
         >
           {unit.nextIntent.type === 'STRESS_ATTACK' ? (
             <Eye className="w-3.5 h-3.5 text-purple-400" />
+          ) : unit.nextIntent.type === 'GUARD_BUFF' ? (
+            <Shield className="w-3.5 h-3.5 text-sky-400" />
           ) : (
             <Swords className="w-3.5 h-3.5 text-red-400" />
           )}
@@ -606,6 +664,11 @@ function StageUnitSprite({
         {poison > 0 && (
           <span className="px-1.5 py-0.2 text-[10px] rounded-full bg-emerald-950 border border-emerald-500 text-emerald-300">
             ☠️{poison}
+          </span>
+        )}
+        {stun > 0 && (
+          <span className="px-1.5 py-0.2 text-[10px] rounded-full bg-yellow-950 border border-yellow-500 text-yellow-300">
+            💫{stun}
           </span>
         )}
       </div>
