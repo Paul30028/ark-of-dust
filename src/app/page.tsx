@@ -1,5 +1,5 @@
-import ImmersiveCanvas from '@/components/stage/ImmersiveCanvas';
+import TacticalCombatStage from '@/components/combat/TacticalCombatStage';
 
 export default function Home() {
-  return <ImmersiveCanvas />;
+  return <TacticalCombatStage />;
 }
