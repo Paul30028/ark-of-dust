@@ -1,7 +1,7 @@
 export interface SpatialBranch {
   label: string;
   subtext: string;
-  lane: 'NORTH' | 'SOUTH'; // 北路（高处）或 南路（低处）
+  lane: 'NORTH' | 'SOUTH';
   faithDelta: number;
   peopleDelta: number;
   foodDelta: number;
@@ -9,11 +9,11 @@ export interface SpatialBranch {
 }
 
 export interface HistoricalMilestone {
-  distance: number; // 触发距离（米）
-  era: '创世星辰' | '出埃及记' | '旷野试炼' | '士师与王国';
+  distance: number;
+  era: '创世星辰' | '出埃及记' | '旷野试炼' | '征服迦南' | '士师与王国';
   title: string;
   subtitle: string;
-  type: 'SPLIT_PATH' | 'HOLD_STAFF_SIEGE'; // 空间分岔抉择 OR 长按举杖神迹对抗
+  type: 'SPLIT_PATH' | 'HOLD_STAFF_SIEGE' | 'JERICHO_ORBIT';
   branches?: [SpatialBranch, SpatialBranch];
   siegeEnemyName?: string;
 }
@@ -82,7 +82,7 @@ export const HISTORICAL_TIMELINE: HistoricalMilestone[] = [
     ],
   },
   {
-    distance: 2600,
+    distance: 2550,
     era: '旷野试炼',
     title: '利非订山谷 · 亚玛力人伏击',
     subtitle: '【按住鼠标左键 / 空格键】举杖祈祷压制敌军，一旦松手战线将反扑！',
@@ -90,7 +90,14 @@ export const HISTORICAL_TIMELINE: HistoricalMilestone[] = [
     siegeEnemyName: '亚玛力劫掠者先锋',
   },
   {
-    distance: 3400,
+    distance: 3250,
+    era: '征服迦南',
+    title: '耶利哥巨石城墙 · 七日绕行号角',
+    subtitle: '【上下移动火柱绕城行军】积蓄号角共鸣至 100%，随后【按住左键/空格】震碎城墙！',
+    type: 'JERICHO_ORBIT',
+  },
+  {
+    distance: 3950,
     era: '士师与王国',
     title: '拉玛山岗 · 立王还是立约',
     subtitle: '非利士铁车压境，长老要求立王，选择国度的最终形态',
