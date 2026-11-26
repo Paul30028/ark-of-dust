@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { motion } from 'framer-motion';
+import { motion, AnimatePresence } from 'framer-motion';
 import {
   ALL_HERO_SKILLS,
   HERO_CATALOG,
@@ -24,6 +24,7 @@ import {
   MetaSaveData,
   PLAGUE_ASCENSIONS,
 } from '@/game/meta/progression';
+import { useGlobalLocale } from '@/game/i18n/LocaleContext';
 import TacticalCombatStage from '@/components/combat/TacticalCombatStage';
 import { UnitArtwork } from '@/components/combat/UnitArtwork';
 import { combatAudio } from '@/game/audio/CombatAudio';
@@ -43,10 +44,12 @@ import {
   Lock,
   CheckCircle2,
   Play,
+  Library,
+  X,
 } from 'lucide-react';
 
 type RunPhase =
-  | 'SANCTUARY_SETUP' // 战前圣殿：英雄解锁、4人编队、十灾进阶难度选择
+  | 'SANCTUARY_SETUP'
   | 'MAP'
   | 'COMBAT'
   | 'RELIC_DRAFT'
@@ -56,6 +59,7 @@ type RunPhase =
   | 'CAMPAIGN_VICTORY';
 
 export default function RoguelikeExpeditionManager() {
+  const { t, locale } = useGlobalLocale();
   const [meta, setMeta] = useState<MetaSaveData>(() => loadMetaSave());
   const [selectedRoster, setSelectedRoster] = useState<string[]>([
     'HERO_JOSHUA',
@@ -63,6 +67,7 @@ export default function RoguelikeExpeditionManager() {
     'HERO_LEVITE',
     'HERO_BEZALEL',
   ]);
+  const [showCompendium, setShowCompendium] = useState<boolean>(false);
 
   const [phase, setPhase] = useState<RunPhase>('SANCTUARY_SETUP');
   const [chapter, setChapter] = useState<1 | 2 | 3>(1);
@@ -152,7 +157,6 @@ export default function RoguelikeExpeditionManager() {
       setCurrentLayer(1);
       setPhase('MAP');
     } else {
-      // 通关三大完整章节，结算永久星辰残页与解锁更高十灾难度！
       const earnedShards = 65 + meta.selectedAscension * 25;
       updateMeta({
         ...meta,
@@ -176,7 +180,6 @@ export default function RoguelikeExpeditionManager() {
         advanceMapLayerOrChapter();
         return;
       }
-      // 第一、二章 Boss 战胜利必得稀有圣物并迈入下一章
       const unowned = ALL_RELICS.filter((r) => !equippedRelics.some((eq) => eq.id === r.id));
       const shuffled = [...unowned].sort(() => Math.random() - 0.5).slice(0, 3);
       if (shuffled.length > 0) {
@@ -198,7 +201,6 @@ export default function RoguelikeExpeditionManager() {
       }
     }
 
-    // 仅从当前出战 4 名英雄的未学习技能池中抽取
     const unlearned = ALL_HERO_SKILLS.filter(
       (sk) =>
         !sk.isStarter &&
@@ -283,34 +285,87 @@ export default function RoguelikeExpeditionManager() {
     advanceMapLayerOrChapter();
   };
 
-  // ================= 阶段 0：局外圣殿备战与英雄解锁大厅 =================
   if (phase === 'SANCTUARY_SETUP') {
     const currentPlague = PLAGUE_ASCENSIONS[meta.selectedAscension] || PLAGUE_ASCENSIONS[0];
 
     return (
-      <div className="min-h-screen bg-[#0b0907] text-stone-200 font-serif p-6 flex flex-col justify-between select-none">
+      <div className="min-h-screen bg-[#0b0907] text-stone-200 font-serif p-6 flex flex-col justify-between select-none relative">
         <header className="max-w-5xl w-full mx-auto flex flex-wrap items-center justify-between gap-4 border-b border-amber-900/40 pb-4">
           <div>
-            <h1 className="text-3xl font-bold text-amber-400 tracking-widest">应许之尘 · 约柜与星辰</h1>
-            <p className="text-xs text-stone-400 mt-1">跨越三大历史章节的黑暗策略生存 Roguelike</p>
+            <h1 className="text-3xl font-bold text-amber-400 tracking-widest">{t.gameTitle}</h1>
+            <p className="text-xs text-stone-400 mt-1">{t.gameSubtitle}</p>
           </div>
-          <div className="flex items-center gap-4">
+          <div className="flex items-center gap-3">
+            <button
+              onClick={() => setShowCompendium(true)}
+              className="px-4 py-2 rounded-full bg-stone-900 hover:border-amber-400 border border-stone-700 text-amber-200 text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
+            >
+              <Library className="w-4 h-4 text-amber-400" />
+              <span>{locale === 'zh' ? '圣约图鉴（圣物与流派）' : 'Covenant Compendium'}</span>
+            </button>
+
             <div className="px-4 py-2 rounded-full bg-amber-950/70 border border-amber-500/60 text-amber-300 text-xs font-bold flex items-center gap-1.5">
               <Sparkles className="w-4 h-4 text-amber-400" />
-              <span>永恒星辰残页：{meta.starShards}</span>
+              <span>{t.starShards}：{meta.starShards}</span>
             </div>
-            <div className="text-xs text-stone-400">累计通关：{meta.totalVictories} 次</div>
+            <div className="text-xs text-stone-400">{t.totalVictories}：{meta.totalVictories}</div>
           </div>
         </header>
 
+        {/* 圣约图鉴馆弹窗 */}
+        <AnimatePresence>
+          {showCompendium && (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-6"
+            >
+              <div className="max-w-4xl w-full max-h-[85vh] overflow-y-auto bg-stone-950 border-2 border-amber-700/70 rounded-2xl p-6 space-y-6 shadow-2xl">
+                <div className="flex items-center justify-between border-b border-stone-800 pb-3">
+                  <div>
+                    <h2 className="text-xl font-bold text-amber-300">
+                      {locale === 'zh' ? '约柜圣物与三大构筑流派图鉴' : 'Ark Relics & Synergy Compendium'}
+                    </h2>
+                    <p className="text-xs text-stone-400 mt-0.5">
+                      {locale === 'zh'
+                        ? '收集同流派圣物可触发指数级连锁反应（火柱灼烧流 / 殉道反伤流 / 号角圣咏流）'
+                        : 'Combine relics of matching archetypes to trigger exponential chain reactions.'}
+                    </p>
+                  </div>
+                  <button
+                    onClick={() => setShowCompendium(false)}
+                    className="p-2 rounded-full bg-stone-900 hover:bg-stone-800 text-stone-400 cursor-pointer"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {ALL_RELICS.map((r) => (
+                    <div key={r.id} className="p-4 rounded-xl bg-stone-900/90 border border-amber-900/50 space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <span className="font-bold text-amber-200 text-sm">{r.name}</span>
+                        <span className="text-[11px] px-2 py-0.5 rounded bg-amber-950 text-amber-400 border border-amber-800/60">
+                          {r.synergyTag === 'FIRE_PILLAR'
+                            ? '🔥 火柱灼烧流'
+                            : r.synergyTag === 'MARTYR_REFLECT'
+                            ? '🐍 殉道反伤流'
+                            : '📯 号角圣咏流'}
+                        </span>
+                      </div>
+                      <p className="text-xs text-stone-300 leading-relaxed">{r.description}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
         <main className="max-w-5xl w-full mx-auto my-6 space-y-6">
-          {/* 1. 英雄招募与 4 人先遣编队 */}
           <section className="space-y-3">
-            <div className="flex justify-between items-center">
-              <h2 className="text-base font-bold text-amber-200">
-                第一步：选择 4 名立约英雄编组远征队（已选 {selectedRoster.length} / 4，按选择顺序排列 1→4 号位）
-              </h2>
-            </div>
+            <h2 className="text-base font-bold text-amber-200">{t.step1Title}</h2>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
               {HERO_CATALOG.map((hero) => {
@@ -338,7 +393,7 @@ export default function RoguelikeExpeditionManager() {
                         <span className="font-bold text-sm text-stone-100">{hero.name}</span>
                         {isSelected && (
                           <span className="px-2 py-0.5 text-[10px] rounded-full bg-amber-500 text-stone-950 font-bold flex items-center gap-1">
-                            <CheckCircle2 className="w-3 h-3" /> {rosterIndex + 1}号位
+                            <CheckCircle2 className="w-3 h-3" /> {rosterIndex + 1}{t.slotBadge}
                           </span>
                         )}
                       </div>
@@ -354,7 +409,7 @@ export default function RoguelikeExpeditionManager() {
                           disabled={meta.starShards < hero.unlockCost}
                           className="mt-2 inline-flex items-center gap-1 px-3 py-1 rounded-full bg-amber-600 hover:bg-amber-500 disabled:bg-stone-800 disabled:text-stone-500 text-stone-950 font-bold text-xs cursor-pointer"
                         >
-                          <Lock className="w-3 h-3" /> 消耗 {hero.unlockCost} 残页解锁
+                          <Lock className="w-3 h-3" /> {hero.unlockCost} {t.unlockCost}
                         </button>
                       )}
                     </div>
@@ -364,11 +419,10 @@ export default function RoguelikeExpeditionManager() {
             </div>
           </section>
 
-          {/* 2. 十灾进阶难度选择器 (Ascension) */}
           <section className="bg-stone-950/90 border border-stone-800 rounded-xl p-4 flex flex-col sm:flex-row items-center justify-between gap-4">
             <div className="space-y-1">
               <div className="text-xs text-red-400 font-bold uppercase tracking-widest">
-                第二步：选择埃及十灾试炼难度（已解锁至 Lv.{meta.maxAscensionUnlocked}）
+                {t.step2Title}（{t.unlockedUpTo} Lv.{meta.maxAscensionUnlocked}）
               </div>
               <div className="text-base font-bold text-stone-100">{currentPlague.name}</div>
               <div className="text-xs text-stone-400">{currentPlague.desc}</div>
@@ -405,7 +459,7 @@ export default function RoguelikeExpeditionManager() {
             onClick={startNewExpedition}
             className="inline-flex items-center gap-2 px-8 py-3.5 bg-gradient-to-r from-amber-600 to-amber-500 hover:from-amber-500 hover:to-amber-400 disabled:opacity-40 text-stone-950 font-bold text-sm rounded-full shadow-2xl transition cursor-pointer"
           >
-            <Play className="w-4 h-4 fill-current" /> 启程出埃及（开启三章完整远征）
+            <Play className="w-4 h-4 fill-current" /> {t.startExpedition}
           </button>
         </footer>
       </div>
@@ -415,7 +469,7 @@ export default function RoguelikeExpeditionManager() {
   if (phase === 'COMBAT' && activeNode) {
     return (
       <TacticalCombatStage
-        encounterTitle={`[第${chapter}章] ${activeNode.title}`}
+        encounterTitle={`[Ch.${chapter}] ${activeNode.title}`}
         initialParty={party}
         initialEnemies={currentEnemies}
         equippedRelics={equippedRelics}
@@ -444,7 +498,7 @@ export default function RoguelikeExpeditionManager() {
               {CHAPTER_METADATA[chapter].name}
             </div>
             <div className="text-xs text-stone-400">
-              推进层数：第 {currentLayer} / 6 层 · 十灾难度 Lv.{meta.selectedAscension}
+              {t.layerProgress}：{currentLayer} / 6 · {t.plagueLevel} {meta.selectedAscension}
             </div>
           </div>
         </div>
@@ -485,7 +539,7 @@ export default function RoguelikeExpeditionManager() {
               <h1 className="text-xl font-bold text-amber-300 tracking-widest">
                 {CHAPTER_METADATA[chapter].subtitle}
               </h1>
-              <p className="text-xs text-stone-400">程序化随机路线图 · 选择当前高亮层的行军路线</p>
+              <p className="text-xs text-stone-400">{t.mapTitle}</p>
             </div>
 
             <div className="space-y-3">
@@ -533,8 +587,8 @@ export default function RoguelikeExpeditionManager() {
         {phase === 'RELIC_DRAFT' && (
           <div className="space-y-6 text-center">
             <div className="space-y-1">
-              <span className="text-xs tracking-widest text-amber-400 uppercase">约柜圣物发掘</span>
-              <h2 className="text-2xl font-bold text-stone-100">选择一件立约圣物融入你的远征构筑</h2>
+              <span className="text-xs tracking-widest text-amber-400 uppercase">{t.relicDraftTag}</span>
+              <h2 className="text-2xl font-bold text-stone-100">{t.relicDraftTitle}</h2>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
@@ -549,7 +603,7 @@ export default function RoguelikeExpeditionManager() {
                     <h3 className="text-lg font-bold text-amber-200">{relic.name}</h3>
                     <p className="text-xs text-stone-300 leading-relaxed">{relic.description}</p>
                   </div>
-                  <div className="text-xs text-amber-400 font-bold text-right">点击收入约柜 →</div>
+                  <div className="text-xs text-amber-400 font-bold text-right">{t.relicPickBtn}</div>
                 </motion.button>
               ))}
             </div>
@@ -560,9 +614,9 @@ export default function RoguelikeExpeditionManager() {
           <div className="space-y-6 text-center">
             <div className="space-y-1">
               <span className="text-xs tracking-widest text-sky-400 uppercase flex items-center justify-center gap-1">
-                <BookOpen className="w-4 h-4" /> 发现古老先知卷轴
+                <BookOpen className="w-4 h-4" /> {t.skillDraftTag}
               </span>
-              <h2 className="text-2xl font-bold text-stone-100">选择一位英雄研习新神术（最多装备 3 项）</h2>
+              <h2 className="text-2xl font-bold text-stone-100">{t.skillDraftTitle}</h2>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
@@ -578,14 +632,14 @@ export default function RoguelikeExpeditionManager() {
                     <div className="space-y-2">
                       <div className="flex justify-between items-center text-xs">
                         <span className="px-2 py-0.5 rounded bg-sky-950 text-sky-300 border border-sky-700/50">
-                          专属：{owner?.name}
+                          {owner?.name}
                         </span>
-                        <span className="text-orange-300 font-bold">消耗 {sk.faithCost} 信力</span>
+                        <span className="text-orange-300 font-bold">{sk.faithCost} Faith</span>
                       </div>
                       <h3 className="text-lg font-bold text-sky-200">{sk.name}</h3>
                       <p className="text-xs text-stone-300 leading-relaxed">{sk.description}</p>
                     </div>
-                    <div className="text-xs text-sky-400 font-bold text-right">点击研习此神术 →</div>
+                    <div className="text-xs text-sky-400 font-bold text-right">{t.skillPickBtn}</div>
                   </motion.button>
                 );
               })}
@@ -596,47 +650,42 @@ export default function RoguelikeExpeditionManager() {
         {phase === 'ALTAR' && (
           <div className="max-w-2xl mx-auto bg-stone-950/90 border border-amber-800/50 p-8 rounded-2xl text-center space-y-6 shadow-2xl">
             <Flame className="w-10 h-10 text-sky-400 mx-auto animate-pulse" />
-            <h2 className="text-2xl font-bold text-stone-100">安息日神圣祭坛</h2>
+            <h2 className="text-2xl font-bold text-stone-100">{t.altarTitle}</h2>
 
             {!altarUpgradeMode ? (
-              <>
-                <p className="text-sm text-stone-400 leading-relaxed">
-                  云柱停驻在营地上空。你可以疗愈肉体创伤、举行献祭安抚灵魂，或耗费安息日圣火淬炼一位英雄的神术。
-                </p>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                  <button
-                    onClick={() => handleAltarAction('HEAL')}
-                    className="p-4 rounded-xl border border-red-800/60 bg-red-950/20 hover:bg-red-900/30 text-left space-y-1 cursor-pointer"
-                  >
-                    <div className="font-bold text-red-300 text-sm">膏油疗伤</div>
-                    <div className="text-xs text-stone-400">
-                      全队恢复 {meta.selectedAscension >= 4 ? '25%' : '40%'} 生命
-                    </div>
-                  </button>
-                  <button
-                    onClick={() => handleAltarAction('CALM')}
-                    className="p-4 rounded-xl border border-purple-800/60 bg-purple-950/20 hover:bg-purple-900/30 text-left space-y-1 cursor-pointer"
-                  >
-                    <div className="font-bold text-purple-300 text-sm">晚祭祷告</div>
-                    <div className="text-xs text-stone-400">全队压力 -45，解除崩溃</div>
-                  </button>
-                  <button
-                    onClick={() => setAltarUpgradeMode(true)}
-                    className="p-4 rounded-xl border border-amber-600/70 bg-amber-950/30 hover:bg-amber-900/40 text-left space-y-1 cursor-pointer"
-                  >
-                    <div className="font-bold text-amber-300 text-sm flex items-center gap-1">
-                      <ArrowUpCircle className="w-4 h-4" /> 淬炼神术 (+1)
-                    </div>
-                    <div className="text-xs text-stone-400">永久强化任意一项技能</div>
-                  </button>
-                </div>
-              </>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <button
+                  onClick={() => handleAltarAction('HEAL')}
+                  className="p-4 rounded-xl border border-red-800/60 bg-red-950/20 hover:bg-red-900/30 text-left space-y-1 cursor-pointer"
+                >
+                  <div className="font-bold text-red-300 text-sm">{t.altarHealTitle}</div>
+                  <div className="text-xs text-stone-400">
+                    +{meta.selectedAscension >= 4 ? '25%' : '40%'} Max HP
+                  </div>
+                </button>
+                <button
+                  onClick={() => handleAltarAction('CALM')}
+                  className="p-4 rounded-xl border border-purple-800/60 bg-purple-950/20 hover:bg-purple-900/30 text-left space-y-1 cursor-pointer"
+                >
+                  <div className="font-bold text-purple-300 text-sm">{t.altarCalmTitle}</div>
+                  <div className="text-xs text-stone-400">-45 Stress & Cleanse</div>
+                </button>
+                <button
+                  onClick={() => setAltarUpgradeMode(true)}
+                  className="p-4 rounded-xl border border-amber-600/70 bg-amber-950/30 hover:bg-amber-900/40 text-left space-y-1 cursor-pointer"
+                >
+                  <div className="font-bold text-amber-300 text-sm flex items-center gap-1">
+                    <ArrowUpCircle className="w-4 h-4" /> {t.altarUpgradeTitle}
+                  </div>
+                  <div className="text-xs text-stone-400">Upgrade Any Skill</div>
+                </button>
+              </div>
             ) : (
               <div className="space-y-4 text-left">
                 <div className="flex justify-between items-center">
-                  <span className="text-sm font-bold text-amber-300">选择一项神术进行 +1 淬炼强化：</span>
+                  <span className="text-sm font-bold text-amber-300">{t.altarUpgradeTitle}</span>
                   <button onClick={() => setAltarUpgradeMode(false)} className="text-xs text-stone-400 underline cursor-pointer">
-                    返回祭坛选项
+                    ← Back
                   </button>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 max-h-72 overflow-y-auto pr-1">
@@ -651,7 +700,7 @@ export default function RoguelikeExpeditionManager() {
                         >
                           <div className="flex justify-between text-xs">
                             <span className="text-amber-400 font-bold">{hero.name} · {sk.name}</span>
-                            <span className="text-emerald-400">→ 升至 +1</span>
+                            <span className="text-emerald-400">→ +1</span>
                           </div>
                           <p className="text-[11px] text-stone-400 line-clamp-2">{sk.description}</p>
                         </button>
@@ -688,15 +737,15 @@ export default function RoguelikeExpeditionManager() {
         {phase === 'CAMPAIGN_VICTORY' && (
           <div className="max-w-xl mx-auto bg-stone-950/95 border-2 border-amber-500 p-10 rounded-2xl text-center space-y-6 shadow-2xl">
             <Trophy className="w-12 h-12 text-amber-400 mx-auto" />
-            <h2 className="text-3xl font-bold text-amber-300">三章史诗远征圆满达成！</h2>
+            <h2 className="text-3xl font-bold text-amber-300">{t.victoryTitle}</h2>
             <p className="text-sm text-stone-300 leading-relaxed">
-              从红海裂谷到西奈旷野，再到耶利哥高墙崩塌，你率领立约之民攻克了十灾试炼（Lv.{meta.selectedAscension}），解锁了更高阶的灾难挑战并赢取了永恒星辰残页！
+              十灾试炼（Lv.{meta.selectedAscension}）已征服，获得永久星辰残页并解锁更高难度挑战！
             </p>
             <button
               onClick={() => setPhase('SANCTUARY_SETUP')}
               className="inline-flex items-center gap-2 px-8 py-3 bg-amber-500 hover:bg-amber-400 text-stone-950 font-bold text-sm rounded-full shadow-lg transition cursor-pointer"
             >
-              <RotateCcw className="w-4 h-4" /> 返回圣殿（编排新英雄与更高难度）
+              <RotateCcw className="w-4 h-4" /> {t.returnSanctuary}
             </button>
           </div>
         )}

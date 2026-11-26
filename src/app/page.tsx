@@ -3,10 +3,10 @@
 import RoguelikeExpeditionManager from '@/components/run/RoguelikeExpeditionManager';
 import { EmberParticles } from '@/components/ui/EmberParticles';
 import { GlobalTopBar } from '@/components/ui/GlobalTopBar';
-import { useLocale } from '@/game/i18n/translations';
+import { LocaleProvider, useGlobalLocale } from '@/game/i18n/LocaleContext';
 
-export default function Home() {
-  const { locale, toggleLocale } = useLocale();
+function GameShell() {
+  const { locale, toggleLocale } = useGlobalLocale();
 
   return (
     <>
@@ -14,5 +14,13 @@ export default function Home() {
       <RoguelikeExpeditionManager />
       <GlobalTopBar locale={locale} onToggleLocale={toggleLocale} />
     </>
+  );
+}
+
+export default function Home() {
+  return (
+    <LocaleProvider>
+      <GameShell />
+    </LocaleProvider>
   );
 }

@@ -2,10 +2,11 @@
 
 import React, { useState, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { CombatEngine, CombatSnapshot } from '@/game/combat/CombatEngine';
+import { CombatEngine, CombatSnapshot, ArkMiracleType } from '@/game/combat/CombatEngine';
 import { Combatant, Skill, RelicDefinition } from '@/game/combat/types';
 import { UnitArtwork } from './UnitArtwork';
 import { combatAudio } from '@/game/audio/CombatAudio';
+import { useGlobalLocale } from '@/game/i18n/LocaleContext';
 import {
   Shield,
   Flame,
@@ -17,6 +18,9 @@ import {
   ChevronRight,
   Trophy,
   ArrowRightLeft,
+  Zap,
+  Cloud,
+  Wand2,
 } from 'lucide-react';
 
 interface FloatingText {
@@ -37,7 +41,8 @@ interface TacticalCombatStageProps {
   encounterTitle: string;
   initialParty: Combatant[];
   initialEnemies: Combatant[];
-  equippedRelics: RelicDefinition[]; ascensionLevel?: number;
+  equippedRelics: RelicDefinition[];
+  ascensionLevel?: number;
   onVictory: (survivingParty: Combatant[]) => void;
   onDefeatRestart: () => void;
 }
@@ -46,10 +51,12 @@ export default function TacticalCombatStage({
   encounterTitle,
   initialParty,
   initialEnemies,
-  equippedRelics, ascensionLevel = 0,
+  equippedRelics,
+  ascensionLevel = 0,
   onVictory,
   onDefeatRestart,
 }: TacticalCombatStageProps) {
+  const { t, locale } = useGlobalLocale();
   const engineRef = useRef<CombatEngine | null>(null);
   if (!engineRef.current) {
     engineRef.current = new CombatEngine(initialParty, initialEnemies, equippedRelics, ascensionLevel);
@@ -116,6 +123,20 @@ export default function TacticalCombatStage({
     }
   };
 
+  const handleInvokeMiracle = (type: ArkMiracleType) => {
+    if (!engineRef.current) return;
+    combatAudio.playHolyFire();
+    if (type === 'CLOUD_SHIELD') {
+      triggerJuice('SHIELD_WAVE', 'LEFT', '☁️ 云柱蔽日！', 'text-sky-300');
+    } else if (type === 'SINAI_THUNDER') {
+      triggerJuice('FIRE_PILLAR', 'RIGHT', '⚡ 西奈雷火！', 'text-amber-300');
+    } else {
+      triggerJuice('SHIELD_WAVE', 'LEFT', '🪄 摩西举杖！', 'text-yellow-300');
+    }
+    const next = engineRef.current.invokeArkMiracle(type);
+    setSnap({ ...next });
+  };
+
   const handleReposition = () => {
     if (!engineRef.current) return;
     combatAudio.playShieldBlessing();
@@ -140,7 +161,6 @@ export default function TacticalCombatStage({
   const activeHero = snap.party.find((p) => p.id === selectedHeroId) || snap.party[0];
   const activeTarget = snap.enemies.find((e) => e.id === selectedEnemyId);
 
-  // 按实时站位排序（我方 4->3->2->1 面向右侧；敌方 1->2->3->4 面向左侧）
   const sortedPartyForRender = [...snap.party].sort((a, b) => b.position - a.position);
   const sortedEnemiesForRender = [...snap.enemies].sort((a, b) => a.position - b.position);
 
@@ -159,42 +179,79 @@ export default function TacticalCombatStage({
       />
       <div className="absolute bottom-0 inset-x-0 h-56 bg-gradient-to-t from-black via-stone-950/95 to-transparent pointer-events-none" />
 
-      {/* 顶部 HUD */}
-      <header className="relative z-20 px-6 pt-4 flex items-center justify-between">
+      {/* 顶部 HUD + 约柜主动神迹释放栏 */}
+      <header className="relative z-20 px-6 pt-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-4 bg-stone-950/80 backdrop-blur-md border border-amber-900/50 px-5 py-2.5 rounded-full shadow-2xl">
           <span className="text-xs font-bold tracking-widest text-amber-400">
-            第 {snap.turn} 回合 · {encounterTitle}
+            T{snap.turn} · {encounterTitle}
           </span>
           <div className="h-4 w-px bg-stone-800" />
           <div className="flex items-center gap-1.5">
             <Flame className="w-4 h-4 text-orange-400 animate-pulse" />
-            <span className="text-xs text-stone-400">约柜信力</span>
+            <span className="text-xs text-stone-400">{t.arkFaith}</span>
             <span className="text-base font-bold text-orange-300">{snap.faith}</span>
           </div>
         </div>
 
-        <div className="flex items-center gap-2.5">
+        {/* 约柜三大主动神迹按钮（消耗积攒的信力逆转战局） */}
+        <div className="flex items-center gap-2 bg-stone-950/85 border border-amber-800/40 px-3 py-1.5 rounded-full">
+          <span className="text-[11px] text-amber-500/80 px-1.5 hidden xl:inline">
+            {locale === 'zh' ? '约柜神迹：' : 'Ark Miracles:'}
+          </span>
+          <button
+            disabled={snap.faith < 25 || snap.result !== 'ONGOING'}
+            onClick={() => handleInvokeMiracle('CLOUD_SHIELD')}
+            title={locale === 'zh' ? '消耗25信力：全队+18圣盾并净化毒素' : 'Cost 25 Faith: Party +18 Shield & Cleanse'}
+            className="px-2.5 py-1 rounded-full bg-sky-950/70 hover:bg-sky-900/80 disabled:opacity-35 border border-sky-600/50 text-sky-300 text-xs flex items-center gap-1 transition cursor-pointer disabled:cursor-not-allowed"
+          >
+            <Cloud className="w-3.5 h-3.5" />
+            <span>{locale === 'zh' ? '云柱蔽日(25)' : 'Cloud(25)'}</span>
+          </button>
+
+          <button
+            disabled={snap.faith < 35 || snap.result !== 'ONGOING'}
+            onClick={() => handleInvokeMiracle('SINAI_THUNDER')}
+            title={locale === 'zh' ? '消耗35信力：敌方全体28真伤+2层灼烧' : 'Cost 35 Faith: 28 True DMG + 2 Burn to All Enemies'}
+            className="px-2.5 py-1 rounded-full bg-orange-950/70 hover:bg-orange-900/80 disabled:opacity-35 border border-orange-600/50 text-orange-300 text-xs flex items-center gap-1 transition cursor-pointer disabled:cursor-not-allowed"
+          >
+            <Zap className="w-3.5 h-3.5" />
+            <span>{locale === 'zh' ? '西奈雷火(35)' : 'Thunder(35)'}</span>
+          </button>
+
+          <button
+            disabled={snap.faith < 45 || snap.result !== 'ONGOING'}
+            onClick={() => handleInvokeMiracle('MOSES_STAFF')}
+            title={locale === 'zh' ? '消耗45信力：全队压力-50且攻击+25%' : 'Cost 45 Faith: Party Stress -50 & ATK +25%'}
+            className="px-2.5 py-1 rounded-full bg-amber-950/70 hover:bg-amber-900/80 disabled:opacity-35 border border-amber-500/60 text-amber-300 text-xs flex items-center gap-1 transition cursor-pointer disabled:cursor-not-allowed"
+          >
+            <Wand2 className="w-3.5 h-3.5" />
+            <span>{locale === 'zh' ? '摩西举杖(45)' : 'Staff(45)'}</span>
+          </button>
+        </div>
+
+        {/* 约柜圣物槽 + 战报开关 */}
+        <div className="flex items-center gap-2">
           {snap.equippedRelics.map((relic) => (
             <div
               key={relic.id}
-              className="group relative w-11 h-11 rounded-full bg-gradient-to-b from-amber-900/60 to-stone-950 border-2 border-amber-600/70 flex items-center justify-center shadow-[0_0_15px_rgba(217,119,6,0.3)] cursor-help hover:scale-110 transition"
+              className="group relative w-9 h-9 rounded-full bg-gradient-to-b from-amber-900/60 to-stone-950 border border-amber-600/70 flex items-center justify-center cursor-help hover:scale-110 transition"
             >
-              <Sparkles className="w-5 h-5 text-amber-300" />
-              <div className="hidden group-hover:block absolute top-full mt-3 w-72 p-3.5 rounded-xl bg-stone-950/95 border border-amber-500/70 text-xs text-stone-200 leading-relaxed shadow-2xl z-50">
+              <Sparkles className="w-4 h-4 text-amber-300" />
+              <div className="hidden group-hover:block absolute top-full right-0 mt-3 w-72 p-3.5 rounded-xl bg-stone-950/95 border border-amber-500/70 text-xs text-stone-200 leading-relaxed shadow-2xl z-50">
                 <div className="font-bold text-amber-400 text-sm mb-1">{relic.name}</div>
                 {relic.description}
               </div>
             </div>
           ))}
-        </div>
 
-        <button
-          onClick={() => setShowLogDrawer(!showLogDrawer)}
-          className="flex items-center gap-1.5 bg-stone-950/80 border border-stone-800 hover:border-amber-600/60 px-4 py-2 rounded-full text-xs text-stone-300 transition cursor-pointer"
-        >
-          <ScrollText className="w-4 h-4 text-amber-400" />
-          <span>战报卷轴 ({snap.logs.length})</span>
-        </button>
+          <button
+            onClick={() => setShowLogDrawer(!showLogDrawer)}
+            className="flex items-center gap-1.5 bg-stone-950/80 border border-stone-800 hover:border-amber-600/60 px-3.5 py-2 rounded-full text-xs text-stone-300 transition cursor-pointer"
+          >
+            <ScrollText className="w-3.5 h-3.5 text-amber-400" />
+            <span>{t.battleLog} ({snap.logs.length})</span>
+          </button>
+        </div>
       </header>
 
       <AnimatePresence>
@@ -205,7 +262,7 @@ export default function TacticalCombatStage({
             exit={{ x: 320, opacity: 0 }}
             className="fixed top-20 right-6 w-80 max-h-96 overflow-y-auto bg-stone-950/95 border border-amber-900/50 rounded-xl p-4 z-40 shadow-2xl space-y-2 text-xs"
           >
-            <div className="font-bold text-amber-400 border-b border-stone-800 pb-2">圣言与连锁实录</div>
+            <div className="font-bold text-amber-400 border-b border-stone-800 pb-2">{t.battleLog}</div>
             {snap.logs.map((log) => (
               <div
                 key={log.id}
@@ -226,7 +283,7 @@ export default function TacticalCombatStage({
         )}
       </AnimatePresence>
 
-      {/* 中央横版战阵舞台（动态布局动画 layout） */}
+      {/* 中央横版战阵舞台 */}
       <main className="relative z-10 flex-1 max-w-6xl w-full mx-auto px-6 flex items-center justify-between">
         <AnimatePresence>
           {vfx && (
@@ -311,14 +368,14 @@ export default function TacticalCombatStage({
                 }}
                 className="inline-flex items-center gap-2 px-7 py-3 bg-amber-500 hover:bg-amber-400 text-stone-950 font-bold text-sm rounded-full shadow-lg transition cursor-pointer"
               >
-                <Trophy className="w-4 h-4" /> 开启约柜战利品（圣物与技能书）
+                <Trophy className="w-4 h-4" /> {t.relicDraftTag}
               </button>
             ) : (
               <button
                 onClick={onDefeatRestart}
                 className="inline-flex items-center gap-2 px-6 py-2.5 bg-red-600 hover:bg-red-500 text-stone-950 font-bold text-sm rounded-full shadow-lg transition cursor-pointer"
               >
-                <RotateCcw className="w-4 h-4" /> 重新开启远征
+                <RotateCcw className="w-4 h-4" /> {t.returnSanctuary}
               </button>
             )}
           </motion.div>
@@ -327,7 +384,7 @@ export default function TacticalCombatStage({
             <div className="w-full flex items-center justify-between mb-3 px-2">
               <div className="flex items-center gap-2.5">
                 <span className="px-2 py-0.5 rounded bg-amber-950 border border-amber-700/60 text-amber-300 text-xs font-bold">
-                  {activeHero.position}号位
+                  {activeHero.position}{t.slotBadge}
                 </span>
                 <span className="text-amber-400 font-bold text-base">{activeHero.name}</span>
                 <span className="text-xs text-stone-400">{activeHero.title}</span>
@@ -345,26 +402,24 @@ export default function TacticalCombatStage({
               </div>
 
               <div className="flex items-center gap-3">
-                {/* 战术调位按钮 */}
                 <button
                   disabled={!snap.canReposition || activeHero.position <= 1}
                   onClick={handleReposition}
                   className="inline-flex items-center gap-1.5 px-4 py-2 bg-stone-900 hover:bg-stone-800 disabled:opacity-35 border border-stone-700 text-stone-300 text-xs rounded-full transition cursor-pointer disabled:cursor-not-allowed"
                 >
                   <ArrowRightLeft className="w-3.5 h-3.5 text-sky-400" />
-                  <span>前进 1 格（{snap.canReposition ? '本回合可用' : '已用'}）</span>
+                  <span>{t.reposition}（{snap.canReposition ? t.available : t.used}）</span>
                 </button>
 
                 <button
                   onClick={handleEndTurn}
                   className="inline-flex items-center gap-1.5 px-6 py-2 bg-gradient-to-r from-amber-700 to-amber-600 hover:from-amber-600 hover:to-amber-500 text-stone-950 font-bold text-xs rounded-full shadow-lg transition cursor-pointer"
                 >
-                  结束回合 <ChevronRight className="w-4 h-4" />
+                  {t.endTurn} <ChevronRight className="w-4 h-4" />
                 </button>
               </div>
             </div>
 
-            {/* 扇形手牌（最多 3 张） */}
             <div className="flex items-center justify-center gap-4">
               {activeHero.skills.map((sk, index) => {
                 const isPosValid = sk.validPositions.includes(activeHero.position);
@@ -466,7 +521,6 @@ function StageUnitSprite({
       }}
       className={`relative flex flex-col items-center cursor-pointer group ${isDead ? 'pointer-events-none grayscale' : ''}`}
     >
-      {/* 站位序号徽章 */}
       <div className="mb-1 px-2 py-0.2 rounded bg-stone-950/90 border border-stone-700 text-[10px] text-stone-400 font-bold">
         {unit.position}号位
       </div>

@@ -1,5 +1,7 @@
 import { Combatant, Skill, RelicDefinition, CombatLogEntry } from './types';
 
+export type ArkMiracleType = 'CLOUD_SHIELD' | 'SINAI_THUNDER' | 'MOSES_STAFF';
+
 export interface CombatSnapshot {
   turn: number;
   faith: number;
@@ -38,7 +40,7 @@ export class CombatEngine {
       logs: [
         {
           id: 'INIT',
-          text: `【遭遇战开始】${ascensionLevel > 0 ? `[十灾进阶 Lv.${ascensionLevel} 生效] ` : ''}善用站位拉拽与圣物连锁击溃强敌！`,
+          text: `【遭遇战开始】${ascensionLevel > 0 ? `[十灾进阶 Lv.${ascensionLevel}] ` : ''}善用站位拉拽、圣物连锁与约柜主动神迹击溃强敌！`,
           type: 'NORMAL',
         },
       ],
@@ -97,6 +99,41 @@ export class CombatEngine {
     this.shiftUnitPosition(this.state.party, heroId, -1);
     this.state.canReposition = false;
     this.addLog(`【战术整队】${hero.name} 向前跨步进入 ${hero.position} 号位！`);
+    return { ...this.state };
+  }
+
+  // 新增：主动倾泻约柜信力释放终极神迹
+  public invokeArkMiracle(miracle: ArkMiracleType): CombatSnapshot {
+    if (this.state.result !== 'ONGOING') return this.state;
+
+    if (miracle === 'CLOUD_SHIELD' && this.state.faith >= 25) {
+      this.state.faith -= 25;
+      this.state.party.forEach((p) => {
+        if (p.hp <= 0) return;
+        this.grantShield(p, 18);
+        p.statuses = p.statuses.filter((s) => s.type !== 'POISON' && s.type !== 'STUN');
+      });
+      this.addLog('【约柜神迹：云柱蔽日】神圣云彩遮蔽全军！全队获得 18 点圣盾并净化毒素！', 'MIRACLE');
+    } else if (miracle === 'SINAI_THUNDER' && this.state.faith >= 35) {
+      this.state.faith -= 35;
+      this.state.enemies.forEach((e) => {
+        if (e.hp <= 0) return;
+        e.hp = Math.max(0, e.hp - 28); // 无视护盾真伤
+        e.statuses.push({ type: 'BURN', stacks: 2, duration: 3 });
+      });
+      this.addLog('【约柜神迹：西奈雷火】天火降临！对敌方全体造成 28 点神圣真伤并附加 2 层灼烧！', 'MIRACLE');
+      this.triggerRelicSynergies('ON_BURN_APPLIED');
+    } else if (miracle === 'MOSES_STAFF' && this.state.faith >= 45) {
+      this.state.faith -= 45;
+      this.state.party.forEach((p) => {
+        if (p.hp <= 0) return;
+        p.stress = Math.max(0, p.stress - 50);
+        p.atk = Math.round(p.atk * 1.25);
+      });
+      this.addLog('【约柜神迹：摩西举杖】全军士气如虹！全队压力 -50，攻击力永久提升 25%！', 'MIRACLE');
+    }
+
+    this.checkBattleEnd();
     return { ...this.state };
   }
 
