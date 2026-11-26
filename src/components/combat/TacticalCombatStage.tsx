@@ -9,7 +9,6 @@ import { combatAudio } from '@/game/audio/CombatAudio';
 import {
   Shield,
   Flame,
-  Skull,
   Sparkles,
   Swords,
   RotateCcw,
@@ -17,6 +16,7 @@ import {
   ScrollText,
   ChevronRight,
   Trophy,
+  ArrowRightLeft,
 } from 'lucide-react';
 
 interface FloatingText {
@@ -56,8 +56,8 @@ export default function TacticalCombatStage({
   }
 
   const [snap, setSnap] = useState<CombatSnapshot>(engineRef.current.state);
-  const firstAliveHero = snap.party.find((p) => p.hp > 0)?.id || snap.party[0].id;
-  const firstAliveEnemy = snap.enemies.find((e) => e.hp > 0)?.id || snap.enemies[0].id;
+  const firstAliveHero = [...snap.party].sort((a, b) => a.position - b.position).find((p) => p.hp > 0)?.id || snap.party[0].id;
+  const firstAliveEnemy = [...snap.enemies].sort((a, b) => a.position - b.position).find((e) => e.hp > 0)?.id || snap.enemies[0].id;
 
   const [selectedHeroId, setSelectedHeroId] = useState<string>(firstAliveHero);
   const [selectedEnemyId, setSelectedEnemyId] = useState<string>(firstAliveEnemy);
@@ -103,7 +103,7 @@ export default function TacticalCombatStage({
       triggerJuice('SHIELD_WAVE', 'LEFT', `✨ 圣约庇佑`, 'text-sky-300');
     } else {
       combatAudio.playSlash();
-      triggerJuice('HOLY_SLASH', 'RIGHT', `⚔️ 斩击!`, 'text-red-400');
+      triggerJuice('HOLY_SLASH', 'RIGHT', skill.displacement ? `⚡ 强制位移!` : `⚔️ 斩击!`, 'text-red-400');
     }
 
     const next = engineRef.current.executePlayerSkill(selectedHeroId, skill, selectedEnemyId);
@@ -111,9 +111,16 @@ export default function TacticalCombatStage({
 
     const currentTarget = next.enemies.find((e) => e.id === selectedEnemyId);
     if (!currentTarget || currentTarget.hp <= 0) {
-      const nextAlive = next.enemies.find((e) => e.hp > 0);
+      const nextAlive = [...next.enemies].sort((a, b) => a.position - b.position).find((e) => e.hp > 0);
       if (nextAlive) setSelectedEnemyId(nextAlive.id);
     }
+  };
+
+  const handleReposition = () => {
+    if (!engineRef.current) return;
+    combatAudio.playShieldBlessing();
+    const next = engineRef.current.swapHeroForward(selectedHeroId);
+    setSnap({ ...next });
   };
 
   const handleEndTurn = () => {
@@ -125,12 +132,17 @@ export default function TacticalCombatStage({
 
     const currentHero = next.party.find((p) => p.id === selectedHeroId);
     if (!currentHero || currentHero.hp <= 0) {
-      const nextAliveHero = next.party.find((p) => p.hp > 0);
+      const nextAliveHero = [...next.party].sort((a, b) => a.position - b.position).find((p) => p.hp > 0);
       if (nextAliveHero) setSelectedHeroId(nextAliveHero.id);
     }
   };
 
   const activeHero = snap.party.find((p) => p.id === selectedHeroId) || snap.party[0];
+  const activeTarget = snap.enemies.find((e) => e.id === selectedEnemyId);
+
+  // 按实时站位排序（我方 4->3->2->1 面向右侧；敌方 1->2->3->4 面向左侧）
+  const sortedPartyForRender = [...snap.party].sort((a, b) => b.position - a.position);
+  const sortedEnemiesForRender = [...snap.enemies].sort((a, b) => a.position - b.position);
 
   return (
     <motion.div
@@ -138,7 +150,6 @@ export default function TacticalCombatStage({
       transition={{ duration: 0.3 }}
       className="relative w-screen h-screen overflow-hidden bg-[#0c0907] text-stone-200 font-serif select-none flex flex-col justify-between"
     >
-      {/* 史诗荒野背景 */}
       <div
         className="absolute inset-0 pointer-events-none"
         style={{
@@ -146,19 +157,9 @@ export default function TacticalCombatStage({
             'radial-gradient(circle at 50% 35%, rgba(180, 83, 9, 0.22) 0%, rgba(28, 25, 23, 0.85) 55%, #090706 100%)',
         }}
       />
-      <svg
-        viewBox="0 0 1440 320"
-        preserveAspectRatio="none"
-        className="absolute bottom-24 left-0 w-full h-64 opacity-25 pointer-events-none"
-      >
-        <path
-          fill="#292524"
-          d="M0,224L120,192C240,160,480,96,720,112C960,128,1200,224,1320,272L1440,320L1440,320L0,320Z"
-        />
-      </svg>
       <div className="absolute bottom-0 inset-x-0 h-56 bg-gradient-to-t from-black via-stone-950/95 to-transparent pointer-events-none" />
 
-      {/* 顶部极简石板 HUD */}
+      {/* 顶部 HUD */}
       <header className="relative z-20 px-6 pt-4 flex items-center justify-between">
         <div className="flex items-center gap-4 bg-stone-950/80 backdrop-blur-md border border-amber-900/50 px-5 py-2.5 rounded-full shadow-2xl">
           <span className="text-xs font-bold tracking-widest text-amber-400">
@@ -172,7 +173,6 @@ export default function TacticalCombatStage({
           </div>
         </div>
 
-        {/* 约柜圣物浮雕槽 */}
         <div className="flex items-center gap-2.5">
           {snap.equippedRelics.map((relic) => (
             <div
@@ -226,7 +226,7 @@ export default function TacticalCombatStage({
         )}
       </AnimatePresence>
 
-      {/* 中央横版 2.5D 活体战阵舞台 */}
+      {/* 中央横版战阵舞台（动态布局动画 layout） */}
       <main className="relative z-10 flex-1 max-w-6xl w-full mx-auto px-6 flex items-center justify-between">
         <AnimatePresence>
           {vfx && (
@@ -266,7 +266,7 @@ export default function TacticalCombatStage({
         </AnimatePresence>
 
         <div className="flex items-end gap-4">
-          {[...snap.party].reverse().map((hero) => (
+          {sortedPartyForRender.map((hero) => (
             <StageUnitSprite
               key={hero.id}
               unit={hero}
@@ -281,7 +281,7 @@ export default function TacticalCombatStage({
         </div>
 
         <div className="flex items-end gap-5">
-          {snap.enemies.map((enemy) => (
+          {sortedEnemiesForRender.map((enemy) => (
             <StageUnitSprite
               key={enemy.id}
               unit={enemy}
@@ -292,7 +292,7 @@ export default function TacticalCombatStage({
         </div>
       </main>
 
-      {/* 底部卡牌手牌区 或 战利品入口 */}
+      {/* 底部卡牌手牌区 */}
       <footer className="relative z-20 pb-5 pt-2 px-6 flex flex-col items-center">
         {snap.result !== 'ONGOING' ? (
           <motion.div
@@ -303,11 +303,6 @@ export default function TacticalCombatStage({
             <h2 className={`text-2xl font-bold ${snap.result === 'VICTORY' ? 'text-amber-400' : 'text-red-400'}`}>
               {snap.result === 'VICTORY' ? `${encounterTitle} · 荣耀得胜！` : '远征小队全军覆没'}
             </h2>
-            <p className="text-xs text-stone-400">
-              {snap.result === 'VICTORY'
-                ? '约柜的荣光驱散了仇敌，从废墟中发掘出一批古老的立约圣物。'
-                : '旷野的黄沙掩埋了折断的旌旗，唯有重启新的世代远征。'}
-            </p>
             {snap.result === 'VICTORY' ? (
               <button
                 onClick={() => {
@@ -316,7 +311,7 @@ export default function TacticalCombatStage({
                 }}
                 className="inline-flex items-center gap-2 px-7 py-3 bg-amber-500 hover:bg-amber-400 text-stone-950 font-bold text-sm rounded-full shadow-lg transition cursor-pointer"
               >
-                <Trophy className="w-4 h-4" /> 开启约柜战利品（圣物三选一）
+                <Trophy className="w-4 h-4" /> 开启约柜战利品（圣物与技能书）
               </button>
             ) : (
               <button
@@ -328,9 +323,12 @@ export default function TacticalCombatStage({
             )}
           </motion.div>
         ) : (
-          <div className="max-w-4xl w-full flex flex-col items-center">
+          <div className="max-w-5xl w-full flex flex-col items-center">
             <div className="w-full flex items-center justify-between mb-3 px-2">
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2.5">
+                <span className="px-2 py-0.5 rounded bg-amber-950 border border-amber-700/60 text-amber-300 text-xs font-bold">
+                  {activeHero.position}号位
+                </span>
                 <span className="text-amber-400 font-bold text-base">{activeHero.name}</span>
                 <span className="text-xs text-stone-400">{activeHero.title}</span>
                 {activeHero.afflictionName && (
@@ -346,19 +344,43 @@ export default function TacticalCombatStage({
                 )}
               </div>
 
-              <button
-                onClick={handleEndTurn}
-                className="inline-flex items-center gap-1.5 px-6 py-2 bg-gradient-to-r from-amber-700 to-amber-600 hover:from-amber-600 hover:to-amber-500 text-stone-950 font-bold text-xs rounded-full shadow-lg transition cursor-pointer"
-              >
-                结束回合 <ChevronRight className="w-4 h-4" />
-              </button>
+              <div className="flex items-center gap-3">
+                {/* 战术调位按钮 */}
+                <button
+                  disabled={!snap.canReposition || activeHero.position <= 1}
+                  onClick={handleReposition}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 bg-stone-900 hover:bg-stone-800 disabled:opacity-35 border border-stone-700 text-stone-300 text-xs rounded-full transition cursor-pointer disabled:cursor-not-allowed"
+                >
+                  <ArrowRightLeft className="w-3.5 h-3.5 text-sky-400" />
+                  <span>前进 1 格（{snap.canReposition ? '本回合可用' : '已用'}）</span>
+                </button>
+
+                <button
+                  onClick={handleEndTurn}
+                  className="inline-flex items-center gap-1.5 px-6 py-2 bg-gradient-to-r from-amber-700 to-amber-600 hover:from-amber-600 hover:to-amber-500 text-stone-950 font-bold text-xs rounded-full shadow-lg transition cursor-pointer"
+                >
+                  结束回合 <ChevronRight className="w-4 h-4" />
+                </button>
+              </div>
             </div>
 
-            <div className="flex items-center justify-center gap-5">
+            {/* 扇形手牌（最多 3 张） */}
+            <div className="flex items-center justify-center gap-4">
               {activeHero.skills.map((sk, index) => {
-                const canAfford = snap.faith >= sk.faithCost && activeHero.hp > 0;
+                const isPosValid = sk.validPositions.includes(activeHero.position);
+                const isTargetValid =
+                  sk.targetType !== 'ENEMY_SINGLE' ||
+                  !sk.targetPositions ||
+                  (activeTarget && sk.targetPositions.includes(activeTarget.position));
+                const canAfford = snap.faith >= sk.faithCost && activeHero.hp > 0 && isPosValid && isTargetValid;
+
                 const isHovered = hoveredCardId === sk.id;
-                const baseRotate = index === 0 ? -3 : 3;
+                const baseRotate = (index - (activeHero.skills.length - 1) / 2) * 3;
+
+                let disabledReason = '';
+                if (!isPosValid) disabledReason = `需站在 ${sk.validPositions.join('/')} 号位`;
+                else if (!isTargetValid) disabledReason = `目标需在敌方 ${sk.targetPositions?.join('/')} 号位`;
+                else if (snap.faith < sk.faithCost) disabledReason = '信力不足';
 
                 return (
                   <motion.button
@@ -370,31 +392,35 @@ export default function TacticalCombatStage({
                     animate={{
                       y: isHovered && canAfford ? -18 : 0,
                       rotate: isHovered && canAfford ? 0 : baseRotate,
-                      scale: isHovered && canAfford ? 1.06 : 1,
+                      scale: isHovered && canAfford ? 1.05 : 1,
                     }}
                     transition={{ type: 'spring', stiffness: 320, damping: 22 }}
                     className={`w-64 h-40 rounded-xl p-4 text-left flex flex-col justify-between border-2 transition-colors shadow-2xl ${
                       canAfford
-                        ? 'bg-gradient-to-b from-[#261e17] to-[#14100c] border-amber-700/70 hover:border-amber-400 cursor-pointer'
-                        : 'bg-stone-950/70 border-stone-800 opacity-40 cursor-not-allowed'
+                        ? sk.level > 0
+                          ? 'bg-gradient-to-b from-[#2f2314] to-[#17110a] border-amber-400 cursor-pointer'
+                          : 'bg-gradient-to-b from-[#261e17] to-[#14100c] border-amber-700/70 hover:border-amber-400 cursor-pointer'
+                        : 'bg-stone-950/75 border-stone-800 opacity-45 cursor-not-allowed'
                     }`}
                   >
                     <div>
                       <div className="flex items-center justify-between border-b border-amber-900/40 pb-1.5">
-                        <span className="font-bold text-sm text-amber-200">{sk.name}</span>
+                        <span className={`font-bold text-sm ${sk.level > 0 ? 'text-amber-300' : 'text-amber-100'}`}>
+                          {sk.name}
+                        </span>
                         <span className="w-6 h-6 rounded-full bg-orange-950 border border-orange-500/60 text-orange-300 text-xs font-bold flex items-center justify-center">
                           {sk.faithCost}
                         </span>
                       </div>
-                      <p className="text-xs text-stone-300 mt-2.5 leading-relaxed">{sk.description}</p>
+                      <p className="text-xs text-stone-300 mt-2 leading-relaxed">{sk.description}</p>
                     </div>
 
-                    <div className="text-[10px] text-amber-500/80 uppercase tracking-widest text-right">
-                      {sk.targetType === 'ENEMY_SINGLE'
-                        ? '点击释放 · 锁定单体'
-                        : sk.targetType === 'ENEMY_ALL'
-                        ? '点击释放 · 全体神罚'
-                        : '点击释放 · 圣约祝福'}
+                    <div className="text-[10px] uppercase tracking-wider text-right">
+                      {disabledReason ? (
+                        <span className="text-red-400 font-bold">[{disabledReason}]</span>
+                      ) : (
+                        <span className="text-amber-500/80">点击释放</span>
+                      )}
                     </div>
                   </motion.button>
                 );
@@ -423,6 +449,7 @@ function StageUnitSprite({
 
   return (
     <motion.div
+      layout
       onClick={onClick}
       animate={
         isDead
@@ -433,11 +460,17 @@ function StageUnitSprite({
             }
       }
       transition={{
+        layout: { type: 'spring', stiffness: 280, damping: 25 },
         y: { repeat: Infinity, duration: 2.6 + unit.position * 0.3, ease: 'easeInOut' },
         scale: { duration: 0.2 },
       }}
       className={`relative flex flex-col items-center cursor-pointer group ${isDead ? 'pointer-events-none grayscale' : ''}`}
     >
+      {/* 站位序号徽章 */}
+      <div className="mb-1 px-2 py-0.2 rounded bg-stone-950/90 border border-stone-700 text-[10px] text-stone-400 font-bold">
+        {unit.position}号位
+      </div>
+
       {!unit.isPlayer && !isDead && unit.nextIntent && (
         <div
           title={unit.nextIntent.name}

@@ -5,6 +5,7 @@ export interface CombatSnapshot {
   faith: number;
   maxFaith: number;
   skillCounter: number;
+  canReposition: boolean; // 每回合允许免费调位 1 次
   party: Combatant[];
   enemies: Combatant[];
   equippedRelics: RelicDefinition[];
@@ -17,25 +18,32 @@ export class CombatEngine {
 
   constructor(party: Combatant[], enemies: Combatant[], relics: RelicDefinition[]) {
     const hasBuddingRod = relics.some((r) => r.id === 'RELIC_BUDDING_ROD');
+    // 规范化初始站位 1..N
+    const normParty = JSON.parse(JSON.stringify(party)) as Combatant[];
+    normParty.sort((a, b) => a.position - b.position).forEach((p, idx) => (p.position = idx + 1));
+
+    const normEnemies = JSON.parse(JSON.stringify(enemies)) as Combatant[];
+    normEnemies.sort((a, b) => a.position - b.position).forEach((e, idx) => (e.position = idx + 1));
+
     this.state = {
       turn: 1,
       faith: 35,
       maxFaith: hasBuddingRod ? 120 : 100,
       skillCounter: 0,
-      party: JSON.parse(JSON.stringify(party)),
-      enemies: JSON.parse(JSON.stringify(enemies)),
+      canReposition: true,
+      party: normParty,
+      enemies: normEnemies,
       equippedRelics: relics,
       logs: [
         {
           id: 'INIT',
-          text: '【遭遇战开始】敌军已在前方列阵！注意观察敌方头顶的意图图标与我方灵性压力。',
+          text: '【遭遇战开始】注意技能的【站位限制】！善用拉拽/击退打乱敌方阵型。',
           type: 'NORMAL',
         },
       ],
       result: 'ONGOING',
     };
 
-    // 开局触发【基甸的瓦瓶火把】
     if (this.hasRelic('RELIC_GIDEON_TORCH')) {
       this.state.enemies.forEach((e) => {
         if (e.hp > 0) e.statuses.push({ type: 'BURN', stacks: 2, duration: 3 });
@@ -43,7 +51,7 @@ export class CombatEngine {
       this.state.party.forEach((p) => {
         if (p.hp > 0) this.grantShield(p, 10);
       });
-      this.addLog('【圣物：基甸的瓦瓶火把】夜袭号角吹响！敌方全体陷入 2 层灼烧，我方全员获得 10 点圣盾！', 'SYNERGY');
+      this.addLog('【圣物：基甸的瓦瓶火把】敌方全体陷入 2 层灼烧，我方全员获得 10 点圣盾！', 'SYNERGY');
     }
   }
 
@@ -56,6 +64,34 @@ export class CombatEngine {
 
   private hasRelic(id: string): boolean {
     return this.state.equippedRelics.some((r) => r.id === id);
+  }
+
+  // 核心阵型重排算法：处理拉拽、击退、冲锋
+  private shiftUnitPosition(list: Combatant[], unitId: string, delta: number) {
+    const ordered = [...list].sort((a, b) => a.position - b.position);
+    const currentIndex = ordered.findIndex((u) => u.id === unitId);
+    if (currentIndex === -1) return;
+
+    const targetIndex = Math.max(0, Math.min(ordered.length - 1, currentIndex + delta));
+    if (targetIndex === currentIndex) return;
+
+    const [moved] = ordered.splice(currentIndex, 1);
+    ordered.splice(targetIndex, 0, moved);
+    ordered.forEach((u, idx) => {
+      u.position = idx + 1;
+    });
+  }
+
+  // 玩家手动战术调位（每回合限 1 次，将指定英雄向前移动 1 格）
+  public swapHeroForward(heroId: string): CombatSnapshot {
+    if (!this.state.canReposition || this.state.result !== 'ONGOING') return this.state;
+    const hero = this.state.party.find((p) => p.id === heroId);
+    if (!hero || hero.position <= 1) return this.state;
+
+    this.shiftUnitPosition(this.state.party, heroId, -1);
+    this.state.canReposition = false;
+    this.addLog(`【战术整队】${hero.name} 向前跨步进入 ${hero.position} 号位！`);
+    return { ...this.state };
   }
 
   private triggerRelicSynergies(event: 'ON_BURN_APPLIED' | 'ON_TURN_START' | 'ON_SKILL_USED') {
@@ -71,10 +107,7 @@ export class CombatEngine {
         this.state.party.forEach((p) => {
           if (p.hp > 0) this.grantShield(p, 3);
         });
-        this.addLog(
-          `【连锁：西奈火柱余烬】引爆 ${totalBurnHits} 名敌人灼烧造成 6 点真伤，全队获得 3 点圣盾！`,
-          'SYNERGY'
-        );
+        this.addLog(`【连锁：西奈火柱余烬】引爆 ${totalBurnHits} 名敌人灼烧造成 6 点真伤，全队 +3 圣盾！`, 'SYNERGY');
       }
     }
 
@@ -89,14 +122,11 @@ export class CombatEngine {
         });
 
         if (cleansedStacks > 0) {
-          const frontEnemy = this.state.enemies.find((e) => e.hp > 0);
+          const frontEnemy = [...this.state.enemies].sort((a, b) => a.position - b.position).find((e) => e.hp > 0);
           const reflectDmg = cleansedStacks * 12;
           if (frontEnemy) frontEnemy.hp = Math.max(0, frontEnemy.hp - reflectDmg);
           this.state.faith = Math.min(this.state.maxFaith, this.state.faith + cleansedStacks * 2);
-          this.addLog(
-            `【连锁：摩西的青铜蛇】净化 ${cleansedStacks} 层毒素，反噬敌方前排 ${reflectDmg} 点伤害！`,
-            'SYNERGY'
-          );
+          this.addLog(`【连锁：摩西的青铜蛇】净化 ${cleansedStacks} 层毒素，反噬敌方前排 ${reflectDmg} 点伤害！`, 'SYNERGY');
         }
       }
 
@@ -124,7 +154,7 @@ export class CombatEngine {
         if (aliveEnemies.length > 0) {
           const highestHpEnemy = aliveEnemies.reduce((a, b) => (a.hp > b.hp ? a : b));
           highestHpEnemy.hp = Math.max(0, highestHpEnemy.hp - 24);
-          this.addLog(`【连锁：以拉谷投石索】飞石呼啸命中 ${highestHpEnemy.name}，造成 24 点破甲重创！`, 'SYNERGY');
+          this.addLog(`【连锁：以拉谷投石索】飞石命中 ${highestHpEnemy.name}，造成 24 点破甲重创！`, 'SYNERGY');
         }
       }
     }
@@ -184,6 +214,17 @@ export class CombatEngine {
     const actor = this.state.party.find((p) => p.id === actorId);
     if (!actor || actor.hp <= 0 || this.state.faith < skill.faithCost) return this.state;
 
+    // 站位合法性校验
+    if (!skill.validPositions.includes(actor.position)) return this.state;
+
+    if (skill.targetType === 'ENEMY_SINGLE') {
+      const target = this.state.enemies.find((e) => e.id === targetId && e.hp > 0);
+      if (!target) return this.state;
+      if (skill.targetPositions && !skill.targetPositions.includes(target.position)) {
+        return this.state;
+      }
+    }
+
     this.state.faith -= skill.faithCost;
     this.state.skillCounter += 1;
 
@@ -192,23 +233,32 @@ export class CombatEngine {
       this.addLog(`【怨言蔓延】${actor.name} 发出哀叹，全队压力 +8！`, 'CRISIS');
     }
 
-    if (skill.targetType === 'ENEMY_SINGLE') {
-      const target =
-        this.state.enemies.find((e) => e.id === targetId && e.hp > 0) ||
-        this.state.enemies.find((e) => e.hp > 0);
-      if (target) {
-        let mult = skill.damageMultiplier || 1;
-        if (skill.id === 'SK_GIANT_SLAYER' && target.statuses.length > 0) {
-          mult += 0.5;
-        }
-        const dmg = Math.round(actor.atk * mult);
-        this.applyDamage(target, dmg);
-        this.addLog(`${actor.name} 施展【${skill.name}】，对 ${target.name} 造成 ${dmg} 点伤害！`);
+    if (skill.id === 'SK_HEBRON_FURY') {
+      actor.hp = Math.max(1, actor.hp - 8);
+    }
 
-        if (skill.applyStatus) {
-          target.statuses.push({ ...skill.applyStatus });
-          if (skill.applyStatus.type === 'BURN') this.triggerRelicSynergies('ON_BURN_APPLIED');
-        }
+    if (skill.targetType === 'ENEMY_SINGLE') {
+      const target = this.state.enemies.find((e) => e.id === targetId && e.hp > 0)!;
+      let mult = skill.damageMultiplier || 1;
+      if (skill.id === 'SK_GIANT_SLAYER' && target.statuses.length > 0) {
+        mult += 0.5;
+      }
+      const dmg = Math.round(actor.atk * mult);
+      this.applyDamage(target, dmg);
+      this.addLog(`${actor.name} 施展【${skill.name}】，对 ${target.name} 造成 ${dmg} 点伤害！`);
+
+      if (skill.applyStatus) {
+        target.statuses.push({ ...skill.applyStatus });
+        if (skill.applyStatus.type === 'BURN') this.triggerRelicSynergies('ON_BURN_APPLIED');
+      }
+
+      // 执行目标强制位移（拉拽 / 击退）
+      if (skill.displacement && target.hp > 0) {
+        this.shiftUnitPosition(this.state.enemies, target.id, skill.displacement);
+        this.addLog(
+          `【阵型扰乱】${target.name} 被强行${skill.displacement < 0 ? '拉拽至前排' : '击退至后排'}（当前 ${target.position} 号位）！`,
+          'SYNERGY'
+        );
       }
     } else if (skill.targetType === 'ENEMY_ALL') {
       this.state.enemies.forEach((e) => {
@@ -240,11 +290,19 @@ export class CombatEngine {
         actor.statuses.push({ ...skill.applyStatus });
         this.state.faith = Math.min(this.state.maxFaith, this.state.faith + 15);
       }
+      if (skill.id === 'SK_MENORAH_LIGHT') {
+        this.state.faith = Math.min(this.state.maxFaith, this.state.faith + 18);
+      }
       this.addLog(`${actor.name} 发动【${skill.name}】，圣光笼罩了队伍！`);
     }
 
     if (skill.shieldAmount && skill.targetType === 'ENEMY_SINGLE') {
       this.grantShield(actor, skill.shieldAmount);
+    }
+
+    // 执行施法者自身位移（冲锋 / 后撤）
+    if (skill.moveSelf) {
+      this.shiftUnitPosition(this.state.party, actor.id, skill.moveSelf);
     }
 
     this.triggerRelicSynergies('ON_SKILL_USED');
@@ -255,15 +313,29 @@ export class CombatEngine {
   public endPlayerTurn(): CombatSnapshot {
     if (this.state.result !== 'ONGOING') return this.state;
 
-    this.state.enemies.forEach((enemy) => {
+    const orderedEnemies = [...this.state.enemies].sort((a, b) => a.position - b.position);
+
+    orderedEnemies.forEach((enemy) => {
       if (enemy.hp <= 0 || !enemy.nextIntent) return;
-      const aliveParty = this.state.party.filter((p) => p.hp > 0);
+      const aliveParty = [...this.state.party].sort((a, b) => a.position - b.position).filter((p) => p.hp > 0);
       if (aliveParty.length === 0) return;
 
-      if (enemy.nextIntent.type === 'ATTACK') {
+      // 特殊战术机制：后排巴力祭司如果被玩家“拉拽”到了 1 号位，本回合将陷入慌乱无法吟唱！
+      if (enemy.id.includes('BAAL_PRIEST') && enemy.position === 1) {
+        this.addLog(`【站位克制！】${enemy.name} 被暴露在 1 号前排，阵脚大乱，本回合无法施放咒术！`, 'MIRACLE');
+        this.shiftUnitPosition(this.state.enemies, enemy.id, +2); // 仓皇逃回后排
+        return;
+      }
+
+      if (enemy.nextIntent.type === 'ATTACK' || enemy.nextIntent.type === 'KNOCKBACK_STRIKE') {
         const target = aliveParty[0];
         this.applyDamage(target, enemy.nextIntent.value);
         this.addLog(`${enemy.name} 发动【${enemy.nextIntent.name}】，对前排 ${target.name} 造成 ${enemy.nextIntent.value} 点伤害！`, 'CRISIS');
+
+        if (enemy.nextIntent.type === 'KNOCKBACK_STRIKE' && target.hp > 0) {
+          this.shiftUnitPosition(this.state.party, target.id, +2);
+          this.addLog(`【阵型冲击】${target.name} 被重锤击退至后排！`, 'CRISIS');
+        }
       } else if (enemy.nextIntent.type === 'STRESS_ATTACK') {
         aliveParty.forEach((p) => this.applyStress(p, enemy.nextIntent!.value));
         this.addLog(`${enemy.name} 释放【${enemy.nextIntent.name}】，全队灵魂压力剧增！`, 'CRISIS');
@@ -272,7 +344,7 @@ export class CombatEngine {
       if (enemy.id === 'ENEMY_ANAK_GIANT' || enemy.id === 'BOSS_JERICHO_COMMANDER') {
         enemy.nextIntent =
           enemy.nextIntent.type === 'STRESS_ATTACK'
-            ? { name: '铁壁重锤（毁灭重击）', type: 'ATTACK', value: 28 }
+            ? { name: '铁壁重锤（击退重击）', type: 'KNOCKBACK_STRIKE', value: 26 }
             : { name: '围城号角（心智震慑）', type: 'STRESS_ATTACK', value: 22 };
       }
     });
@@ -290,6 +362,7 @@ export class CombatEngine {
     });
 
     this.state.turn += 1;
+    this.state.canReposition = true;
     this.state.faith = Math.min(this.state.maxFaith, this.state.faith + 10);
     this.triggerRelicSynergies('ON_TURN_START');
     this.checkBattleEnd();
