@@ -1,9 +1,18 @@
+export interface VictoryRecord {
+  id: string;
+  date: string;
+  ascension: number;
+  heroNames: string[];
+  relicCount: number;
+}
+
 export interface MetaSaveData {
   starShards: number;
   unlockedHeroIds: string[];
   maxAscensionUnlocked: number;
   selectedAscension: number;
   totalVictories: number;
+  victoryHistory: VictoryRecord[];
 }
 
 export const PLAGUE_ASCENSIONS: { level: number; name: string; desc: string }[] = [
@@ -19,29 +28,26 @@ export const PLAGUE_ASCENSIONS: { level: number; name: string; desc: string }[] 
   { level: 9, name: '九灾：长子之夜（终极试炼）', desc: '全灾叠加：首领生命 +40%、攻击 +25%，考验极致圣物构筑！' },
 ];
 
-const STORAGE_KEY = 'ark-of-dust-meta-v1';
+const STORAGE_KEY = 'ark-of-dust-meta-v2';
 
 export function loadMetaSave(): MetaSaveData {
-  if (typeof window === 'undefined') {
-    return {
-      starShards: 120,
-      unlockedHeroIds: ['HERO_JOSHUA', 'HERO_CALEB', 'HERO_LEVITE', 'HERO_BEZALEL'],
-      maxAscensionUnlocked: 1,
-      selectedAscension: 0,
-      totalVictories: 0,
-    };
-  }
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) return JSON.parse(raw);
-  } catch {}
-  return {
-    starShards: 120, // 初始赠送 120 星辰残页供测试解锁一位新英雄
+  const fallback: MetaSaveData = {
+    starShards: 120,
     unlockedHeroIds: ['HERO_JOSHUA', 'HERO_CALEB', 'HERO_LEVITE', 'HERO_BEZALEL'],
     maxAscensionUnlocked: 1,
     selectedAscension: 0,
     totalVictories: 0,
+    victoryHistory: [],
   };
+  if (typeof window === 'undefined') return fallback;
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      return { ...fallback, ...parsed, victoryHistory: parsed.victoryHistory || [] };
+    }
+  } catch {}
+  return fallback;
 }
 
 export function saveMetaData(data: MetaSaveData) {

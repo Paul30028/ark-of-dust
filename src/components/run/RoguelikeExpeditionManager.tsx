@@ -162,7 +162,7 @@ export default function RoguelikeExpeditionManager() {
         ...meta,
         starShards: meta.starShards + earnedShards,
         totalVictories: meta.totalVictories + 1,
-        maxAscensionUnlocked: Math.min(9, Math.max(meta.maxAscensionUnlocked, meta.selectedAscension + 1)),
+        maxAscensionUnlocked: Math.min(9, Math.max(meta.maxAscensionUnlocked, meta.selectedAscension + 1)), victoryHistory: [{ id: String(Date.now()), date: new Date().toLocaleDateString(), ascension: meta.selectedAscension, heroNames: party.map((h) => h.name), relicCount: equippedRelics.length }, ...(meta.victoryHistory || []).slice(0, 9)],
       });
       setPhase('CAMPAIGN_VICTORY');
     }

@@ -63,6 +63,21 @@ export class CombatEngine {
       });
       this.addLog('【圣物：基甸的瓦瓶火把】敌方全体陷入 2 层灼烧，我方全员获得 10 点圣盾！', 'SYNERGY');
     }
+
+    if (this.hasRelic('RELIC_JORDAN_STONES')) {
+      this.state.party.forEach((p) => {
+        if (p.hp > 0) this.grantShield(p, 15);
+      });
+      this.addLog('【圣物：约旦河十二块立石】立石庇佑！我方全员开局获得 15 点圣盾！', 'SYNERGY');
+    }
+
+    if (this.hasRelic('RELIC_CAPTURED_ARK')) {
+      this.state.enemies.forEach((e) => {
+        if (e.id.includes('BOSS') || e.id.includes('GIANT') || e.id.includes('ELITE')) {
+          e.atk = Math.round(e.atk * 0.85);
+        }
+      });
+    }
   }
 
   private addLog(text: string, type: CombatLogEntry['type'] = 'NORMAL') {
@@ -102,7 +117,6 @@ export class CombatEngine {
     return { ...this.state };
   }
 
-  // 新增：主动倾泻约柜信力释放终极神迹
   public invokeArkMiracle(miracle: ArkMiracleType): CombatSnapshot {
     if (this.state.result !== 'ONGOING') return this.state;
 
@@ -118,7 +132,7 @@ export class CombatEngine {
       this.state.faith -= 35;
       this.state.enemies.forEach((e) => {
         if (e.hp <= 0) return;
-        e.hp = Math.max(0, e.hp - 28); // 无视护盾真伤
+        e.hp = Math.max(0, e.hp - 28);
         e.statuses.push({ type: 'BURN', stacks: 2, duration: 3 });
       });
       this.addLog('【约柜神迹：西奈雷火】天火降临！对敌方全体造成 28 点神圣真伤并附加 2 层灼烧！', 'MIRACLE');
@@ -131,6 +145,14 @@ export class CombatEngine {
         p.atk = Math.round(p.atk * 1.25);
       });
       this.addLog('【约柜神迹：摩西举杖】全军士气如虹！全队压力 -50，攻击力永久提升 25%！', 'MIRACLE');
+    }
+
+    if (this.hasRelic('RELIC_ELIJAH_CHARIOT')) {
+      this.state.enemies.forEach((e) => {
+        if (e.hp > 0) e.hp = Math.max(0, e.hp - 18);
+      });
+      this.state.faith = Math.min(this.state.maxFaith, this.state.faith + 10);
+      this.addLog('【圣物：以利亚烈火战车】神迹余波横扫敌阵，额外造成 18 点真伤并返还 10 信力！', 'SYNERGY');
     }
 
     this.checkBattleEnd();
@@ -179,6 +201,14 @@ export class CombatEngine {
         });
         this.addLog('【圣物：亚伦发芽的杖】生机涌流，我方全员恢复 5 点生命！', 'SYNERGY');
       }
+
+      if (this.hasRelic('RELIC_SCARLET_CORD')) {
+        this.state.party.forEach((p) => {
+          if (p.hp > 0 && p.hp / p.maxHp < 0.35) {
+            this.grantShield(p, 8);
+          }
+        });
+      }
     }
 
     if (event === 'ON_SKILL_USED' && this.state.skillCounter % 3 === 0) {
@@ -211,6 +241,9 @@ export class CombatEngine {
 
   private applyDamage(target: Combatant, rawDamage: number) {
     let dmg = rawDamage;
+    if (target.isPlayer && target.position >= 3 && this.hasRelic('RELIC_MOSES_VEIL')) {
+      dmg = Math.round(dmg * 0.75);
+    }
     const shield = target.statuses.find((s) => s.type === 'SHIELD');
     if (shield && shield.stacks > 0) {
       const absorbed = Math.min(shield.stacks, dmg);
@@ -220,12 +253,26 @@ export class CombatEngine {
         target.statuses = target.statuses.filter((s) => s.type !== 'SHIELD');
       }
     }
+    const wasAlive = target.hp > 0;
     target.hp = Math.max(0, target.hp - dmg);
+
+    // 击杀触发【米利暗的得胜手鼓】
+    if (!target.isPlayer && wasAlive && target.hp === 0 && this.hasRelic('RELIC_MIRIAM_TIMBREL')) {
+      this.state.party.forEach((p) => {
+        if (p.hp > 0) p.stress = Math.max(0, p.stress - 15);
+      });
+      this.state.faith = Math.min(this.state.maxFaith, this.state.faith + 12);
+      this.addLog(`【圣物：米利暗手鼓】击溃 ${target.name}！全队压力 -15，信力 +12！`, 'SYNERGY');
+    }
   }
 
   private applyStress(hero: Combatant, amount: number) {
     if (!hero.isPlayer || hero.hp <= 0) return;
-    hero.stress = Math.max(0, Math.min(100, hero.stress + amount));
+    let delta = amount;
+    if (delta > 0 && hero.position >= 3 && this.hasRelic('RELIC_MOSES_VEIL')) {
+      delta = Math.round(delta * 0.75);
+    }
+    hero.stress = Math.max(0, Math.min(100, hero.stress + delta));
 
     if (hero.stress >= 80 && this.hasRelic('RELIC_AARON_BREASTPLATE') && this.state.faith >= 5) {
       this.state.faith -= 5;
@@ -267,6 +314,9 @@ export class CombatEngine {
     }
 
     this.state.faith -= skill.faithCost;
+    if (skill.faithCost >= 15 && this.hasRelic('RELIC_SOLOMON_RING')) {
+      this.state.faith = Math.min(this.state.maxFaith, this.state.faith + 6);
+    }
     this.state.skillCounter += 1;
 
     if (actor.state === 'AFFLICTED' && Math.random() < 0.35) {
@@ -277,9 +327,12 @@ export class CombatEngine {
     if (skill.id === 'SK_HEBRON_FURY') actor.hp = Math.max(1, actor.hp - 8);
     if (skill.id === 'SK_SAMSON_PILLAR_COLLAPSE') actor.hp = Math.max(1, actor.hp - 20);
 
+    const lowHpBonus =
+      this.hasRelic('RELIC_SCARLET_CORD') && actor.hp / actor.maxHp < 0.35 ? 0.4 : 0;
+
     if (skill.targetType === 'ENEMY_SINGLE') {
       const target = this.state.enemies.find((e) => e.id === targetId && e.hp > 0)!;
-      let mult = skill.damageMultiplier || 1;
+      let mult = (skill.damageMultiplier || 1) + lowHpBonus;
       if (skill.id === 'SK_GIANT_SLAYER' && target.statuses.length > 0) {
         mult += 0.5;
       }
@@ -303,7 +356,7 @@ export class CombatEngine {
       this.state.enemies.forEach((e) => {
         if (e.hp <= 0) return;
         if (skill.damageMultiplier) {
-          const dmg = Math.round(actor.atk * skill.damageMultiplier);
+          const dmg = Math.round(actor.atk * (skill.damageMultiplier + lowHpBonus));
           this.applyDamage(e, dmg);
         }
         if (skill.applyStatus) {
@@ -373,20 +426,36 @@ export class CombatEngine {
       } else if (enemy.nextIntent.type === 'STRESS_ATTACK') {
         aliveParty.forEach((p) => this.applyStress(p, enemy.nextIntent!.value));
         this.addLog(`${enemy.name} 释放【${enemy.nextIntent.name}】，全队灵魂压力剧增！`, 'CRISIS');
+        if (this.hasRelic('RELIC_CAPTURED_ARK')) {
+          enemy.hp = Math.max(0, enemy.hp - 15);
+          this.addLog(`【圣物：大衮神像碎块】亵渎诅咒遭神圣反噬，${enemy.name} 承受 15 点真伤！`, 'SYNERGY');
+        }
       }
 
+      // 敌方智能阶段意图切换（多轮战术循环）
       if (enemy.id.includes('BOSS_')) {
-        enemy.nextIntent =
-          enemy.nextIntent.type === 'STRESS_ATTACK'
-            ? { name: '统帅重锤（击退重击）', type: 'KNOCKBACK_STRIKE', value: Math.round(enemy.atk * 1.1) }
-            : { name: '全军压境（心智震慑）', type: 'STRESS_ATTACK', value: 22 };
+        if (enemy.hp < enemy.maxHp * 0.5 && this.state.turn % 2 === 0) {
+          this.grantShield(enemy, 18);
+          enemy.nextIntent = { name: '狂暴天罚（毁灭重锤）', type: 'KNOCKBACK_STRIKE', value: Math.round(enemy.atk * 1.35) };
+          this.addLog(`【首领狂暴！】${enemy.name} 血量跌破半数，举起重盾蓄积毁灭一击！`, 'CRISIS');
+        } else {
+          enemy.nextIntent =
+            enemy.nextIntent.type === 'STRESS_ATTACK'
+              ? { name: '统帅重锤（击退重击）', type: 'KNOCKBACK_STRIKE', value: Math.round(enemy.atk * 1.1) }
+              : { name: '全军压境（心智震慑）', type: 'STRESS_ATTACK', value: 22 };
+        }
       }
     });
 
+    // 结算持续伤害与【伊甸旋转火剑】加成
+    const extraBurnDmg = this.hasRelic('RELIC_CHERUBIM_SWORD') ? 4 : 0;
     [...this.state.party, ...this.state.enemies].forEach((unit) => {
       if (unit.hp <= 0) return;
       unit.statuses.forEach((st) => {
-        if (st.type === 'BURN' || st.type === 'POISON') {
+        if (st.type === 'BURN') {
+          const dot = st.stacks * (4 + (!unit.isPlayer ? extraBurnDmg : 0));
+          unit.hp = Math.max(0, unit.hp - dot);
+        } else if (st.type === 'POISON') {
           const dot = st.stacks * 4;
           unit.hp = Math.max(0, unit.hp - dot);
         }
